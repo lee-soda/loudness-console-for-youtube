@@ -26,7 +26,8 @@ test("local reports contain charts and no remote executable code", () => {
     config: { targetLufs: -23, toleranceLu: .5, maxTruePeakDb: -1, vuReferenceDbfs: -18, inputGainDb: 0, channelCount: 2 }
   };
   const session = { id: "s", sourceKind: "youtube-tab", targetTabId: 1, url: "https://youtube.com", videoId: "abcdefghijk", title: "<Test>", presetId: profile.id, startedAt: 1, endedAt: 2, captureStatus: "stopped", inputGainDb: 0, playback: null, profile, summary: frame, frameCount: 1, eventCount: 0 };
-  const html = sessionHtml(session, [frame, {...frame, elapsed: 2}], []);
+  const fontDataUrl = "data:font/woff2;base64,AA==";
+  const html = sessionHtml(session, [frame, {...frame, elapsed: 2}], [], undefined, undefined, fontDataUrl);
   assert.match(html, /<svg/);
   assert.match(html, /Loudness radar/);
   assert.match(html, /schema v2/);
@@ -34,5 +35,8 @@ test("local reports contain charts and no remote executable code", () => {
   assert.doesNotMatch(html, /<script/i);
   assert.doesNotMatch(html, /<(?:link|img|audio|video|iframe)[^>]+(?:src|href)=["']https:\/\//i);
   assert.match(html, /<a href="https:\/\/github\.com\/lee-soda\/loudness-console-for-youtube"/);
+  assert.match(html, /font-family:"Pretendard Variable"/);
+  assert.match(html, /data:font\/woff2;base64,AA==/);
+  assert.doesNotMatch(html, /Arial|system-ui/);
   assert.match(sessionCsv([frame]), /program_integrated_lufs/);
 });

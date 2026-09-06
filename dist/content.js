@@ -1495,7 +1495,7 @@
     en: { report: "Loudness report", integrated: "Integrated", program: "Program", short: "Short-term", lra: "Loudness range", peak: "True Peak Max", events: "QC events", noEvents: "No QC events", local: "Audio was processed locally and was not included in this report.", independent: INDEPENDENCE_NOTICE },
     ja: { report: "\u30E9\u30A6\u30C9\u30CD\u30B9\u30EC\u30DD\u30FC\u30C8", integrated: "\u7D71\u5408", program: "\u30D7\u30ED\u30B0\u30E9\u30E0", short: "\u30B7\u30E7\u30FC\u30C8\u30BF\u30FC\u30E0", lra: "\u30E9\u30A6\u30C9\u30CD\u30B9\u30EC\u30F3\u30B8", peak: "\u6700\u5927\u30C8\u30A5\u30EB\u30FC\u30D4\u30FC\u30AF", events: "QC\u30A4\u30D9\u30F3\u30C8", noEvents: "QC\u30A4\u30D9\u30F3\u30C8\u306A\u3057", local: "\u97F3\u58F0\u306F\u30ED\u30FC\u30AB\u30EB\u3067\u51E6\u7406\u3055\u308C\u3001\u3053\u306E\u30EC\u30DD\u30FC\u30C8\u306B\u306F\u542B\u307E\u308C\u3066\u3044\u307E\u305B\u3093\u3002", independent: "YouTube \u307E\u305F\u306F Google \u3068\u63D0\u643A\u30FB\u627F\u8A8D\u3055\u308C\u305F\u88FD\u54C1\u3067\u306F\u306A\u3044\u72EC\u7ACB\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3067\u3059\u3002" }
   };
-  function sessionHtml(session, frames, events, selectedTheme, selectedLanguage) {
+  function sessionHtml(session, frames, events, selectedTheme, selectedLanguage, fontDataUrl) {
     const theme = selectedTheme ?? getTheme(session.themeId);
     const language = selectedLanguage ?? session.language ?? "ko";
     const text = REPORT_TEXT[language];
@@ -1503,8 +1503,9 @@
     const summary = session.summary ?? frames.at(-1) ?? null;
     const profile = session.profile;
     const metric = (label, value, unit) => `<div class="metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value || "--.-")}</strong><small>${escapeHtml(unit)}</small></div>`;
+    const fontFace = fontDataUrl ? `@font-face{font-family:"Pretendard Variable";src:url("${escapeHtml(fontDataUrl)}") format("woff2");font-style:normal;font-weight:45 920;font-display:swap}` : "";
     return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="youtube-loudness-schema" content="2"><title>${escapeHtml(text.report)} - ${escapeHtml(session.title)}</title><style>
-    :root{color-scheme:dark;font-family:Arial,sans-serif;background:${c3.background};color:${c3.text}}body{margin:0;padding:32px;background:${c3.background}}main{max-width:1120px;margin:auto}header{border-bottom:1px solid ${c3.border};padding-bottom:20px}h1{font-size:24px;margin:0 0 8px}p,small,span{color:${c3.textMuted}}a{color:${c3.text};text-decoration:none}a:hover,a:focus{text-decoration:underline;color:${c3.shortTerm}}.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:${c3.border};margin:28px 0}.metric{background:${c3.surface};padding:16px}.metric span,.metric small{display:block;font-size:11px;text-transform:uppercase}.metric strong{display:block;color:${c3.integrated};font-size:30px;margin:8px 0}.charts{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:16px}.charts svg{width:100%;height:100%;border:1px solid ${c3.border}}table{width:100%;border-collapse:collapse;margin-top:28px}th,td{text-align:left;border-bottom:1px solid ${c3.grid};padding:10px;font-size:12px}th{color:${c3.textMuted}}.adjusted{color:${c3.warning};font-weight:700}footer{display:flex;justify-content:space-between;gap:16px;margin-top:28px;padding-top:14px;border-top:1px solid ${c3.border};font-size:11px}@media(max-width:800px){.grid{grid-template-columns:repeat(2,1fr)}.charts{grid-template-columns:1fr}footer{display:block}}
+    ${fontFace}:root{color-scheme:dark;font-family:"Pretendard Variable",Pretendard,sans-serif;background:${c3.background};color:${c3.text}}body{margin:0;padding:32px;background:${c3.background}}main{max-width:1120px;margin:auto}header{border-bottom:1px solid ${c3.border};padding-bottom:20px}h1{font-size:24px;margin:0 0 8px}p,small,span{color:${c3.textMuted}}a{color:${c3.text};text-decoration:none}a:hover,a:focus{text-decoration:underline;color:${c3.shortTerm}}.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:${c3.border};margin:28px 0}.metric{background:${c3.surface};padding:16px}.metric span,.metric small{display:block;font-size:11px;text-transform:uppercase}.metric strong{display:block;color:${c3.integrated};font-size:30px;margin:8px 0}.charts{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:16px}.charts svg{width:100%;height:100%;border:1px solid ${c3.border}}table{width:100%;border-collapse:collapse;margin-top:28px}th,td{text-align:left;border-bottom:1px solid ${c3.grid};padding:10px;font-size:12px}th{color:${c3.textMuted}}.adjusted{color:${c3.warning};font-weight:700}footer{display:flex;justify-content:space-between;gap:16px;margin-top:28px;padding-top:14px;border-top:1px solid ${c3.border};font-size:11px}@media(max-width:800px){.grid{grid-template-columns:repeat(2,1fr)}.charts{grid-template-columns:1fr}footer{display:block}}
   </style></head><body><main><header><h1>${escapeHtml(session.title)}</h1><p>${escapeHtml(PRODUCT_NAME)} \xB7 ${escapeHtml(PRODUCT_VERSION_LABEL)} \xB7 ${escapeHtml(profile.name)} \xB7 ${new Date(session.startedAt).toLocaleString(language)} \xB7 decoded YouTube tab PCM \xB7 schema v2</p>${session.inputGainDb !== 0 ? `<p class="adjusted">ADJUSTED \xB7 Analysis Trim ${session.inputGainDb > 0 ? "+" : ""}${session.inputGainDb.toFixed(1)} dB</p>` : ""}</header><section class="grid">
     ${metric(text.integrated, fixed(summary?.loudness.integrated), profile.unit)}${metric(text.program, fixed(summary?.loudness.programIntegrated), profile.unit)}${metric(text.short, fixed(summary?.loudness.shortTerm), "LUFS")}${metric(text.lra, fixed(summary?.loudness.range), "LU")}${metric(text.peak, fixed(summary?.peaks.maxTruePeakDb), "dBTP")}${metric("PLR", fixed(summary?.dynamics.plr), "dB")}
   </section><section class="charts">${chartSvg(frames, profile.targetLufs, theme)}${radarSvg(frames, session, theme)}</section><table><thead><tr><th>Time</th><th>Type</th><th>Severity</th><th>${escapeHtml(text.events)}</th><th>Value</th></tr></thead><tbody>${events.map((event) => `<tr><td>${event.elapsed.toFixed(1)}s</td><td>${escapeHtml(event.type)}</td><td>${escapeHtml(event.severity)}</td><td>${escapeHtml(event.label)}</td><td>${fixed(event.value, 2)}</td></tr>`).join("") || `<tr><td colspan="5">${escapeHtml(text.noEvents)}</td></tr>`}</tbody></table><p><small>${escapeHtml(text.local)}</small></p><footer><a href="${escapeHtml(REPOSITORY_URL)}" target="_blank" rel="noopener noreferrer">${escapeHtml(COPYRIGHT_NOTICE)}</a><span>${escapeHtml(text.independent)}</span></footer></main></body></html>`;
@@ -1978,8 +1979,8 @@
 
   // src/v3/content/styles.ts
   var CONSOLE_STYLES = String.raw`
-@font-face{font-family:"Pretendard Variable";src:url("__FONT_URL__") format("woff2");font-display:swap}
-:host{all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;font-family:"Pretendard Variable",Pretendard,system-ui,sans-serif;letter-spacing:0;color:#f2f5f6;color-scheme:dark}
+@font-face{font-family:"Pretendard Variable";src:url("__FONT_URL__") format("woff2");font-style:normal;font-weight:45 920;font-display:swap}
+:host{all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;font-family:"Pretendard Variable",Pretendard,sans-serif;letter-spacing:0;color:#f2f5f6;color-scheme:dark}
 *{box-sizing:border-box;letter-spacing:0}.console{position:fixed;left:var(--x,24px);top:var(--y,24px);width:min(1180px,calc(100vw - 48px));height:min(720px,calc(100vh - 48px));min-width:760px;min-height:520px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);display:grid;grid-template-rows:40px 42px minmax(0,1fr) 26px;background:var(--background);border:1px solid var(--border);border-radius:5px;box-shadow:0 18px 60px rgba(0,0,0,.65);overflow:hidden;resize:both;pointer-events:auto;font-variant-numeric:tabular-nums;color:var(--text)}
   .console.hidden{display:none}.console.full-page{--page-gutter:clamp(14px,1.5vmin,22px);inset:var(--page-gutter)!important;left:var(--page-gutter)!important;top:var(--page-gutter)!important;width:auto!important;height:auto!important;min-width:0;min-height:0;max-width:none;max-height:none;border-radius:4px;box-shadow:0 12px 42px rgba(0,0,0,.58);resize:none}.console.full-page .titlebar{cursor:default}.console.full-page .workspace{grid-template-columns:minmax(0,7fr) minmax(190px,1.15fr) minmax(120px,.72fr);grid-template-rows:minmax(0,1.35fr) minmax(0,1fr)}.console.full-page .legend-item>strong{font-size:17px}.console.full-page .master-value strong{font-size:48px}button,select,input{font:inherit;color:inherit}.titlebar{display:flex;align-items:center;gap:9px;padding:0 7px 0 12px;background:var(--surface-raised);border-bottom:1px solid var(--border);cursor:move;user-select:none}.brand{max-width:260px;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:850;white-space:nowrap}.version{font-size:9px;color:var(--text-muted);white-space:nowrap}.spacer{flex:1}.status{display:flex;align-items:center;gap:6px;color:var(--text-muted);font-size:9px;text-transform:uppercase}.status-dot{width:7px;height:7px;border-radius:50%;background:var(--short-term);box-shadow:0 0 8px color-mix(in srgb,var(--short-term) 65%,transparent)}
   .icon-button{width:29px;height:29px;display:grid;place-items:center;border:1px solid transparent;border-radius:3px;background:transparent;color:var(--text-muted);cursor:pointer}.icon-button:hover{background:color-mix(in srgb,var(--surface-raised) 60%,var(--text) 8%);color:var(--text);border-color:var(--border)}.icon-button.active{color:var(--short-term);border-color:color-mix(in srgb,var(--short-term) 65%,var(--border));background:color-mix(in srgb,var(--short-term) 10%,var(--surface-raised))}.icon-button.stop-button{border-radius:50%;color:var(--error);border-color:color-mix(in srgb,var(--error) 48%,var(--border));background:color-mix(in srgb,var(--error) 10%,var(--surface-raised))}.icon-button.stop-button:hover{color:#fff;border-color:var(--error);background:color-mix(in srgb,var(--error) 76%,var(--surface-raised));box-shadow:0 0 0 2px color-mix(in srgb,var(--error) 18%,transparent)}
@@ -2097,6 +2098,23 @@
       retireExtensionContext();
       return "";
     }
+  }
+  var reportFontDataPromise = null;
+  function reportFontDataUrl() {
+    if (reportFontDataPromise) return reportFontDataPromise;
+    reportFontDataPromise = (async () => {
+      const url = runtimeUrl("dist/assets/PretendardVariable.woff2");
+      if (!url) return "";
+      const response = await fetch(url);
+      if (!response.ok) return "";
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const chunks = [];
+      for (let offset = 0; offset < bytes.length; offset += 32768) {
+        chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 32768)));
+      }
+      return `data:font/woff2;base64,${btoa(chunks.join(""))}`;
+    })().catch(() => "");
+    return reportFontDataPromise;
   }
   function number(value, digits = 1) {
     return Number.isFinite(value) ? Number(value).toFixed(digits) : "--.-";
@@ -2764,7 +2782,10 @@
       const name = `loudness-${record.videoId}-${Date.now()}`;
       if (kind === "csv") downloadText(`${name}.csv`, "text/csv", sessionCsv(response.frames));
       if (kind === "json") downloadText(`${name}.json`, "application/json", JSON.stringify({ schemaVersion: 2, ...response }, null, 2));
-      if (kind === "html") downloadText(`${name}.html`, "text/html", sessionHtml(record, response.frames, response.events, theme, language));
+      if (kind === "html") {
+        const fontDataUrl = await reportFontDataUrl();
+        downloadText(`${name}.html`, "text/html", sessionHtml(record, response.frames, response.events, theme, language, fontDataUrl));
+      }
     };
     const openPip = async () => {
       if (!window.documentPictureInPicture) {
@@ -2773,7 +2794,7 @@
       }
       const pip = await window.documentPictureInPicture.requestWindow({ width: 440, height: 260 });
       const c3 = theme.colors;
-      pip.document.body.innerHTML = `<style>@font-face{font-family:Pretendard;src:url('${runtimeUrl("dist/assets/PretendardVariable.woff2")}')}body{margin:0;background:${c3.background};color:${c3.text};font-family:Pretendard,Arial;display:grid;grid-template-rows:38px 1fr}header{padding:10px;border-bottom:1px solid ${c3.border};color:${c3.textMuted};font-size:11px}main{display:grid;grid-template-columns:1.5fr 1fr;gap:1px;background:${c3.border}.m,.s{background:${c3.surface};padding:16px}.m span,.s small{display:block;color:${c3.textMuted};font-size:10px}.m strong{display:block;color:${c3.integrated};font-size:54px;margin-top:10px}.s{display:grid;align-content:center}.s strong{font-size:25px}</style><header>LOUDNESS CONSOLE \xB7 <span id="pip-profile">${profile.shortName}</span></header><main><div class=m><span>${ui.integrated.toUpperCase()}</span><strong id="pip-i">${number(frame?.loudness.integrated)}</strong><small>${profile.unit}</small></div><div class=s><small>${ui.shortTerm.toUpperCase()}</small><strong id="pip-s">${number(frame?.loudness.shortTerm)}</strong><small>${ui.truePeak.toUpperCase()} ${ui.maximum.toUpperCase()}</small><strong id="pip-tp">${number(frame?.peaks.maxTruePeakDb)}</strong></div></main>`;
+      pip.document.body.innerHTML = `<style>@font-face{font-family:"Pretendard Variable";src:url('${runtimeUrl("dist/assets/PretendardVariable.woff2")}') format("woff2");font-style:normal;font-weight:45 920;font-display:swap}body{margin:0;background:${c3.background};color:${c3.text};font-family:"Pretendard Variable",Pretendard,sans-serif;display:grid;grid-template-rows:38px 1fr}header{padding:10px;border-bottom:1px solid ${c3.border};color:${c3.textMuted};font-size:11px}main{display:grid;grid-template-columns:1.5fr 1fr;gap:1px;background:${c3.border}.m,.s{background:${c3.surface};padding:16px}.m span,.s small{display:block;color:${c3.textMuted};font-size:10px}.m strong{display:block;color:${c3.integrated};font-size:54px;margin-top:10px}.s{display:grid;align-content:center}.s strong{font-size:25px}</style><header>LOUDNESS CONSOLE \xB7 <span id="pip-profile">${profile.shortName}</span></header><main><div class=m><span>${ui.integrated.toUpperCase()}</span><strong id="pip-i">${number(frame?.loudness.integrated)}</strong><small>${profile.unit}</small></div><div class=s><small>${ui.shortTerm.toUpperCase()}</small><strong id="pip-s">${number(frame?.loudness.shortTerm)}</strong><small>${ui.truePeak.toUpperCase()} ${ui.maximum.toUpperCase()}</small><strong id="pip-tp">${number(frame?.peaks.maxTruePeakDb)}</strong></div></main>`;
       pipRef.current = pip;
       pip.addEventListener("pagehide", () => {
         if (pipRef.current === pip) pipRef.current = null;

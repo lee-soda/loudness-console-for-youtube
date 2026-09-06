@@ -3,14 +3,17 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 test("V1.0 beta release metadata and attribution stay aligned", async () => {
-  const [manifestText, packageText, readme, license, notices, component, studio] = await Promise.all([
+  const [manifestText, packageText, readme, license, notices, component, consoleStyles, studio, studioStyles, reports] = await Promise.all([
     readFile(new URL("../manifest.json", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
     readFile(new URL("../README.md", import.meta.url), "utf8"),
     readFile(new URL("../LICENSE", import.meta.url), "utf8"),
     readFile(new URL("../THIRD_PARTY_NOTICES.md", import.meta.url), "utf8"),
     readFile(new URL("../src/v3/content/index.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../src/v3/studio.tsx", import.meta.url), "utf8")
+    readFile(new URL("../src/v3/content/styles.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/v3/studio.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/v3/studio.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/v3/reports.ts", import.meta.url), "utf8")
   ]);
   const manifest = JSON.parse(manifestText); const packageJson = JSON.parse(packageText);
 
@@ -24,6 +27,11 @@ test("V1.0 beta release metadata and attribution stay aligned", async () => {
   assert.match(notices, /Pretendard/);
   assert.match(component, /COPYRIGHT_NOTICE/);
   assert.match(component, /href=\{REPOSITORY_URL\}/);
+  assert.match(component, /PretendardVariable\.woff2/);
   assert.match(studio, /COPYRIGHT_NOTICE/);
   assert.match(studio, /href=\{REPOSITORY_URL\}/);
+  for (const surface of [component, consoleStyles, studioStyles, reports]) {
+    assert.match(surface, /Pretendard Variable/);
+    assert.doesNotMatch(surface, /Arial|system-ui/);
+  }
 });
