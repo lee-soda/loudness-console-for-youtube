@@ -59,10 +59,6 @@ npm.cmd run build
 숨겨진 콘솔만 다시 표시합니다. 다른 YouTube 탭에서 측정을 시작하면 기존 세션을
 확정하고 원래 볼륨 및 음소거 상태를 복원한 뒤 새 탭으로 캡처를 전환합니다.
 
-권장 수동 테스트 영상:
-
-`https://www.youtube.com/watch?v=-rvoeSBd1u8&t=8220s`
-
 ## 개발 명령어
 
 ```powershell
