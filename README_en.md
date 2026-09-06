@@ -61,10 +61,6 @@ only restores the hidden console. Starting measurement on another YouTube tab
 finalizes the existing session, restores its original volume and mute state, and
 moves capture to the new tab.
 
-Recommended manual test video:
-
-`https://www.youtube.com/watch?v=-rvoeSBd1u8&t=8220s`
-
 ## Development Commands
 
 ```powershell
