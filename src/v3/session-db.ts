@@ -1,4 +1,5 @@
 import type { MeasurementFrame, QCEvent, SessionRecord } from "./types";
+import { MAX_SESSION_EVENTS, MAX_SESSION_FRAMES, MAX_SESSION_LIST_LIMIT, MAX_STORED_SESSIONS } from "./limits";
 import { getTheme } from "./themes";
 
 const DB_NAME = "youtube-loudness-console";
@@ -100,8 +101,8 @@ function cursorValues<T>(source: IDBIndex | IDBObjectStore, range?: IDBKeyRange,
 export async function loadSession(sessionId: string): Promise<{ session: SessionRecord | null; frames: MeasurementFrame[]; events: QCEvent[] }> {
   return transaction(["sessions", "frames", "events"], "readonly", async (tx) => {
     const sessionRequest = requestResult(tx.objectStore("sessions").get(sessionId)) as Promise<SessionRecord | undefined>;
-    const frameRequest = cursorValues<{ frame: MeasurementFrame }>(tx.objectStore("frames").index("sessionId"), IDBKeyRange.only(sessionId));
-    const eventRequest = cursorValues<QCEvent>(tx.objectStore("events").index("sessionId"), IDBKeyRange.only(sessionId));
+    const frameRequest = cursorValues<{ frame: MeasurementFrame }>(tx.objectStore("frames").index("sessionId"), IDBKeyRange.only(sessionId), "next", MAX_SESSION_FRAMES);
+    const eventRequest = cursorValues<QCEvent>(tx.objectStore("events").index("sessionId"), IDBKeyRange.only(sessionId), "next", MAX_SESSION_EVENTS);
     const [session, frameRows, events] = await Promise.all([sessionRequest, frameRequest, eventRequest]);
     return {
       session: session ? normalizedSession(session) : null,
@@ -115,7 +116,7 @@ export async function listSessions(limit = 100): Promise<SessionRecord[]> {
   return transaction(["sessions"], "readonly", async (tx) => {
     const store = tx.objectStore("sessions");
     const source = store.indexNames.contains("startedAt") ? store.index("startedAt") : store;
-    const sessions = await cursorValues<SessionRecord>(source, undefined, "prev", limit);
+    const sessions = await cursorValues<SessionRecord>(source, undefined, "prev", Math.max(1, Math.min(MAX_SESSION_LIST_LIMIT, Math.floor(limit))));
     return sessions.map(normalizedSession);
   });
 }
@@ -136,6 +137,11 @@ export async function deleteSession(sessionId: string): Promise<void> {
       deleteBySession(tx.objectStore("events").index("sessionId"), sessionId)
     ]);
   });
+}
+
+export async function enforceSessionRetention(): Promise<void> {
+  const sessions = await listSessions(MAX_STORED_SESSIONS + 1);
+  for (const session of sessions.slice(MAX_STORED_SESSIONS)) await deleteSession(session.id);
 }
 
 export async function storagePressure(): Promise<{ usage: number; quota: number; ratio: number }> {

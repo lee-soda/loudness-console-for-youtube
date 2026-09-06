@@ -28,7 +28,9 @@ const entries = [
   { entryPoints: [resolve(root, "src/v3/presets.ts")], outfile: resolve(outdir, "shared/presets.js"), format: "esm" },
   { entryPoints: [resolve(root, "src/v3/reports.ts")], outfile: resolve(outdir, "shared/reports.js"), format: "esm" },
   { entryPoints: [resolve(root, "src/v3/themes.ts")], outfile: resolve(outdir, "shared/themes.js"), format: "esm" },
-  { entryPoints: [resolve(root, "src/v3/simple-mode.ts")], outfile: resolve(outdir, "shared/simple-mode.js"), format: "esm" }
+  { entryPoints: [resolve(root, "src/v3/simple-mode.ts")], outfile: resolve(outdir, "shared/simple-mode.js"), format: "esm" },
+  { entryPoints: [resolve(root, "src/v3/validation.ts")], outfile: resolve(outdir, "shared/validation.js"), format: "esm" },
+  { entryPoints: [resolve(root, "src/v3/limits.ts")], outfile: resolve(outdir, "shared/limits.js"), format: "esm" }
 ];
 
 async function copyAssets() {

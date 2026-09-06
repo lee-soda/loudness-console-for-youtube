@@ -10,7 +10,7 @@ const manifest = JSON.parse(await readFile(resolve(root, "manifest.json"), "utf8
 const releaseRoot = resolve(root, "release");
 const staging = resolve(releaseRoot, `loudness-console-for-youtube-${manifest.version}-beta`);
 const archive = `${staging}.zip`;
-const packagePaths = ["manifest.json", "dist", "assets", "_locales", "LICENSE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES", "README.md", "README_en.md", "README_ko.md", "README_ja.md", "PRIVACY.md", "PRIVACY_en.md", "PRIVACY_ja.md"];
+const packagePaths = ["manifest.json", "dist", "assets", "_locales", "LICENSE", "SECURITY.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES", "README.md", "README_en.md", "README_ko.md", "README_ja.md", "PRIVACY.md", "PRIVACY_en.md", "PRIVACY_ja.md"];
 
 await rm(staging, { recursive: true, force: true });
 await rm(archive, { force: true });

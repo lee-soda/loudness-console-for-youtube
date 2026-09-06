@@ -134,3 +134,5 @@ ATSC 長編 Dialogue Loudness は、ユーザーが Dialogue Anchor 区間を明
   目的でのみ使用します。V1.0 beta は公認放送適合性認証機器ではありません。
 - 同梱するオープンソースの表示は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
   で確認できます。
+- ローカルデータの取扱いは [PRIVACY_ja.md](PRIVACY_ja.md)、非公開の脆弱性報告方法は
+  [SECURITY.md](SECURITY.md) を確認してください。

@@ -131,3 +131,5 @@ loudness target.
   measurement methods, and reference targets. V1.0 beta is not a certified
   broadcast compliance instrument.
 - Bundled open-source notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- See [PRIVACY_en.md](PRIVACY_en.md) for local data handling and
+  [SECURITY.md](SECURITY.md) for private vulnerability reporting.

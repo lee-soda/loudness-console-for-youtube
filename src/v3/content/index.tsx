@@ -9,6 +9,7 @@ import { DEFAULT_THEME_ID, getTheme, THEMES, themeVariables } from "../themes";
 import { COPYRIGHT_NOTICE, PRODUCT_NAME, PRODUCT_VERSION_LABEL, REPOSITORY_URL } from "../branding";
 import type { ContinuousMode, Language, LinearViewport, MeasurementFrame, PlaybackState, QCEvent, SessionRecord, SessionState, StandardProfile, ThemeDefinition, ThemeId, UiMode, VisualizationFrame } from "../types";
 import { parseYouTubeVideoId } from "../youtube";
+import { MAX_RENDER_ARCHIVE_FRAMES } from "../limits";
 import { continuousBounds, drawContinuous, drawRadar, drawRta, drawScope, drawSpectrogram, drawStereo } from "./canvas";
 import { CONSOLE_STYLES } from "./styles";
 
@@ -16,13 +17,15 @@ declare global { interface Window { documentPictureInPicture?: { requestWindow(o
 
 const rootId = "youtube-loudness-console-v4";
 document.getElementById("youtube-loudness-console-v3")?.remove();
-let host = document.getElementById(rootId) as HTMLDivElement | null;
-if (!host) { host = document.createElement("div"); host.id = rootId; document.documentElement.append(host); }
+document.getElementById(rootId)?.remove();
+const host = document.createElement("div"); host.id = rootId; document.documentElement.append(host);
 const ownerToken = crypto.randomUUID();
 host.dataset.ownerToken = ownerToken;
 const ownedHost = host;
-const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
-shadow.replaceChildren();
+const shadow = host.attachShadow({ mode: "closed" });
+for (const type of ["click", "input", "change", "submit", "keydown", "pointerdown"] as const) {
+  shadow.addEventListener(type, (event) => { if (!event.isTrusted) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
+}
 let retireCallback: (() => void) | null = null;
 let retired = false;
 
@@ -236,10 +239,10 @@ function App() {
     const listener=(message:any)=>{
       if(message?.type==="overlay:open"){setVisible(true);if(message.session){setSession(message.session);setProfileId(message.session.presetId);setTrim(message.session.inputGainDb??0);setMonitorGain(message.session.monitorGain??1);runtimeMessage({type:"session:load",sessionId:message.session.id}).then((response)=>{setArchiveFrames(response?.frames??[]);setEvents(response?.events??[]);if(response?.session){setThemeId(response.session.themeId??themeId);setContinuousMode(response.session.continuousMode??"linear");setRadarSeconds(response.session.radarSeconds??300);if(response.session.linearViewport)setViewport(response.session.linearViewport);}});}}
       if(message?.type==="overlay:error"){setVisible(true);setNotice(message.error??ui.startFailed);}
-      if(message?.type==="capture:stopped"){setSession(null);setNotice(ui.stopped);}
+      if(message?.type==="capture:stopped"){setSession(null);setFrame(null);setFrames([]);setArchiveFrames([]);setEvents([]);visualizationRef.current=null;lastMeterSequence.current=-1;lastVisualSequence.current=-1;setNotice(ui.stopped);}
       if(message?.type==="session:split"){setSession(message.session);setFrames([]);setArchiveFrames([]);setEvents([]);visualizationRef.current=null;lastMeterSequence.current=-1;lastVisualSequence.current=-1;setNotice(message.reason==="reset"||message.reason==="trim"?ui.measurementReset:ui.split);}
       if(message?.type==="session:metadata")setSession((current)=>current?.id===message.session?.id?message.session:current);
-      if(message?.type==="meter:frame"){if(message.frame.captureEpoch!==message.session?.captureEpoch||message.frame.sequence<=lastMeterSequence.current)return;lastMeterSequence.current=message.frame.sequence;setFrame(message.frame);setSession((current)=>{if(current&&current.id===message.session.id&&current.playback?.updatedAt===message.session.playback?.updatedAt&&current.captureStatus===message.session.captureStatus)return current;return message.session;});setFrames((current)=>[...current,message.frame].slice(-1200));setArchiveFrames((current)=>{const second=Math.floor(message.frame.elapsed);const last=current.at(-1);if(last&&Math.floor(last.elapsed)===second)return current;return[...current,message.frame];});}
+      if(message?.type==="meter:frame"){if(message.frame.captureEpoch!==message.session?.captureEpoch||message.frame.sequence<=lastMeterSequence.current)return;lastMeterSequence.current=message.frame.sequence;setFrame(message.frame);setSession((current)=>{if(current&&current.id===message.session.id&&current.playback?.updatedAt===message.session.playback?.updatedAt&&current.captureStatus===message.session.captureStatus)return current;return message.session;});setFrames((current)=>[...current,message.frame].slice(-1200));setArchiveFrames((current)=>{const second=Math.floor(message.frame.elapsed);const last=current.at(-1);if(last&&Math.floor(last.elapsed)===second)return current;return[...current,message.frame].slice(-MAX_RENDER_ARCHIVE_FRAMES);});}
       if(message?.type==="visualization:frame"){if(session&&message.frame.captureEpoch!==session.captureEpoch)return;if(message.frame.sequence<=lastVisualSequence.current)return;lastVisualSequence.current=message.frame.sequence;visualizationRef.current=message.frame;for(const listener of visualizationListeners.current)listener(message.frame);}
       if(message?.type==="session:event")setEvents((current)=>[...current,message.event].slice(-2000));
       if(message?.type==="storage:pressure")setNotice(message.recordingStopped?ui.storage95:ui.storage70);
@@ -248,14 +251,16 @@ function App() {
     return()=>{try{chrome.runtime?.onMessage?.removeListener(listener);}catch{/* Extension was reloaded. */}};
   },[language,session?.captureEpoch]);
 
+  useEffect(()=>{if(!session)return;let port:chrome.runtime.Port|null=null;let heartbeat:number|null=null;try{port=chrome.runtime.connect({name:"measurement-owner"});const announce=()=>port?.postMessage({type:"heartbeat",captureEpoch:session.captureEpoch});port.postMessage({type:"bind",captureEpoch:session.captureEpoch});heartbeat=window.setInterval(announce,20_000);}catch{retireExtensionContext();}return()=>{if(heartbeat!==null)window.clearInterval(heartbeat);try{port?.disconnect();}catch{/* The extension context already ended. */}};},[session?.captureEpoch]);
+
   useEffect(()=>{if(!session)return;const send=()=>{void runtimeMessage({type:"source:update",playback:readPlayback(dialogue)});};const timer=window.setInterval(send,500);const navigate=()=>window.setTimeout(send,100);document.addEventListener("yt-navigate-finish",navigate as EventListener);document.querySelector("video")?.addEventListener("loadedmetadata",send);send();return()=>{clearInterval(timer);document.removeEventListener("yt-navigate-finish",navigate as EventListener);document.querySelector("video")?.removeEventListener("loadedmetadata",send);};},[session?.id,dialogue]);
   useEffect(()=>{const onFullscreen=()=>{const target=document.fullscreenElement??document.documentElement;if(host&&host.parentElement!==target)target.append(host);};document.addEventListener("fullscreenchange",onFullscreen);return()=>document.removeEventListener("fullscreenchange",onFullscreen);},[]);
   useEffect(()=>{const media=matchMedia("(max-width: 900px)");const update=()=>setCompact(media.matches);update();media.addEventListener("change",update);return()=>media.removeEventListener("change",update);},[]);
   useEffect(()=>{if(!session)return;const timer=setTimeout(()=>{void runtimeMessage({type:"capture:configure",options:{themeId,language,continuousMode,linearViewport:viewport,radarSeconds,uiMode}});},300);return()=>clearTimeout(timer);},[session?.id,themeId,language,continuousMode,viewport,radarSeconds,uiMode]);
   useEffect(()=>{void localStorageSet({v4SpectrogramFloor:spectrogramFloor,v4SpectrogramCeiling:spectrogramCeiling});},[spectrogramFloor,spectrogramCeiling]);
   useEffect(()=>{const doc=pipRef.current?.document;if(!doc)return;const set=(id:string,value:string)=>{const node=doc.getElementById(id);if(node)node.textContent=value;};set("pip-profile",profile.shortName);set("pip-i",number(frame?.loudness.integrated));set("pip-s",number(frame?.loudness.shortTerm));set("pip-tp",number(frame?.peaks.maxTruePeakDb));doc.body.style.background=theme.colors.background;},[frame,profileId,themeId]);
-  useEffect(()=>{const stored=localStorage.getItem("yt-loudness-console-rect");if(stored&&panelRef.current){try{const rect=JSON.parse(stored);panelRef.current.style.setProperty("--x",`${Math.max(8,Math.min(innerWidth-200,rect.x))}px`);panelRef.current.style.setProperty("--y",`${Math.max(8,Math.min(innerHeight-100,rect.y))}px`);panelRef.current.style.width=`${Math.min(innerWidth-16,rect.width)}px`;panelRef.current.style.height=`${Math.min(innerHeight-16,rect.height)}px`;}catch{}}const observer=new ResizeObserver(()=>saveRect());if(panelRef.current)observer.observe(panelRef.current);return()=>observer.disconnect();},[]);
-  const saveRect=()=>{if(pageModeRef.current)return;const rect=panelRef.current?.getBoundingClientRect();if(rect)localStorage.setItem("yt-loudness-console-rect",JSON.stringify({x:rect.x,y:rect.y,width:rect.width,height:rect.height}));};
+  useEffect(()=>{let saveTimer:number|null=null;void localStorageGet(["v4ConsoleRect"]).then((stored)=>{const value=stored.v4ConsoleRect;if(!value||typeof value!=="object"||!panelRef.current)return;const rect=value as Record<string,unknown>;const x=Number(rect.x),y=Number(rect.y),width=Number(rect.width),height=Number(rect.height);if(![x,y,width,height].every(Number.isFinite))return;panelRef.current.style.setProperty("--x",`${Math.max(8,Math.min(innerWidth-200,x))}px`);panelRef.current.style.setProperty("--y",`${Math.max(8,Math.min(innerHeight-100,y))}px`);panelRef.current.style.width=`${Math.max(720,Math.min(innerWidth-16,width))}px`;panelRef.current.style.height=`${Math.max(520,Math.min(innerHeight-16,height))}px`;});const observer=new ResizeObserver(()=>{if(saveTimer!==null)window.clearTimeout(saveTimer);saveTimer=window.setTimeout(()=>saveRect(),250);});if(panelRef.current)observer.observe(panelRef.current);return()=>{observer.disconnect();if(saveTimer!==null)window.clearTimeout(saveTimer);};},[]);
+  const saveRect=()=>{if(pageModeRef.current)return;const rect=panelRef.current?.getBoundingClientRect();if(rect)void localStorageSet({v4ConsoleRect:{x:rect.x,y:rect.y,width:rect.width,height:rect.height}});};
   const pointerDown=(event:PointerEvent)=>{if(pageModeRef.current||(event.target as HTMLElement).closest("button,select,input"))return;const rect=panelRef.current?.getBoundingClientRect();if(!rect)return;dragging.current={x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);};
   const pointerMove=(event:PointerEvent)=>{if(!dragging.current||!panelRef.current)return;const x=Math.max(8,Math.min(innerWidth-panelRef.current.offsetWidth-8,dragging.current.left+event.clientX-dragging.current.x));const y=Math.max(8,Math.min(innerHeight-40,dragging.current.top+event.clientY-dragging.current.y));panelRef.current.style.setProperty("--x",`${x}px`);panelRef.current.style.setProperty("--y",`${y}px`);};
   const pointerUp=()=>{dragging.current=null;saveRect();};

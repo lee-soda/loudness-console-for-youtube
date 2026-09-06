@@ -4,15 +4,15 @@ import test from "node:test";
 
 test("offscreen measurement and visualization frames are relayed to the captured tab", async () => {
   const source = await readFile(new URL("../src/v3/background.ts", import.meta.url), "utf8");
-  assert.match(source, /fromOffscreen = sender\.url === chrome\.runtime\.getURL\(OFFSCREEN_URL\)/);
-  assert.match(source, /message\?\.type === "meter:frame"[\s\S]*forwardToActiveTab\(message\)/);
+  assert.match(source, /fromOffscreen = role === "offscreen"/);
+  assert.match(source, /message\?\.type === "meter:frame"[\s\S]*requireRole\(sender, "offscreen"\)[\s\S]*forwardToActiveTab/);
   assert.match(source, /message\?\.type === "visualization:frame"[\s\S]*forwardToActiveTab\(message\)/);
 });
 
 test("offscreen QC events are forwarded instead of being recorded recursively", async () => {
   const source = await readFile(new URL("../src/v3/background.ts", import.meta.url), "utf8");
   assert.match(source, /message\?\.type === "session:event"[\s\S]*if \(fromOffscreen\)[\s\S]*forwardToActiveTab\(message\)/);
-  assert.match(source, /return sendOffscreen\(\{ type: "offscreen:event", event: message\.event \}\)/);
+  assert.match(source, /requireActiveContent\(sender\)[\s\S]*sendOffscreen\(\{ type: "offscreen:event"[\s\S]*type: "dialogue"/);
 });
 
 test("offscreen receives preferences without using unavailable storage APIs", async () => {

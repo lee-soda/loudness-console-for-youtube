@@ -33,6 +33,8 @@ test("local reports contain charts and no remote executable code", () => {
   assert.match(html, /schema v2/);
   assert.match(html, /&lt;Test&gt;/);
   assert.doesNotMatch(html, /<script/i);
+  assert.match(html, /Content-Security-Policy/);
+  assert.match(html, /default-src 'none'/);
   assert.doesNotMatch(html, /<(?:link|img|audio|video|iframe)[^>]+(?:src|href)=["']https:\/\//i);
   assert.match(html, /<a href="https:\/\/github\.com\/lee-soda\/loudness-console-for-youtube"/);
   assert.match(html, /font-family:"Pretendard Variable"/);

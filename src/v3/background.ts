@@ -2,8 +2,11 @@ import { getProfile } from "./presets";
 import { getTheme } from "./themes";
 import type { ContinuousMode, Language, LinearViewport, PlaybackState, QCEvent, SessionState, ThemeId, UiMode } from "./types";
 import { canonicalYouTubeUrl, isYouTubeUrl, parseYouTubeVideoId } from "./youtube";
+import { clampNumber, sanitizeCaptureOptions, sanitizeContinuousMode, sanitizeLanguage, sanitizeLinearViewport, sanitizePlayback, sanitizePresetId, sanitizeRadarSeconds, sanitizeSessionId, sanitizeUiMode } from "./validation";
 
 const OFFSCREEN_URL = "dist/offscreen.html";
+const STUDIO_URL = "dist/studio.html";
+const MEASUREMENT_PORT = "measurement-owner";
 const SESSION_KEY = "v4ActiveSession";
 const LEGACY_SESSION_KEY = "v3ActiveSession";
 let activeSession: SessionState | null = null;
@@ -11,9 +14,39 @@ let lastFrame: any = null;
 let lastFrameSequence = -1;
 let initialized = false;
 let previousPlayback: PlaybackState | null = null;
+let measurementOwnerPort: chrome.runtime.Port | null = null;
 
 async function sendOffscreen(message: Record<string, unknown>): Promise<any> {
   return chrome.runtime.sendMessage({ target: "offscreen", ...message });
+}
+
+type SenderRole = "offscreen" | "studio" | "youtube" | "unknown";
+
+function senderRole(sender: chrome.runtime.MessageSender): SenderRole {
+  if (sender.id !== chrome.runtime.id) return "unknown";
+  if (sender.url === chrome.runtime.getURL(OFFSCREEN_URL)) return "offscreen";
+  if (sender.url === chrome.runtime.getURL(STUDIO_URL)) return "studio";
+  if (sender.tab?.id && (sender.frameId ?? 0) === 0 && isYouTubeUrl(sender.url ?? sender.tab.url)) return "youtube";
+  return "unknown";
+}
+
+function requireRole(sender: chrome.runtime.MessageSender, role: SenderRole): void {
+  if (senderRole(sender) !== role) throw new Error("Unauthorized extension message.");
+}
+
+function requireActiveContent(sender: chrome.runtime.MessageSender): number {
+  requireRole(sender, "youtube");
+  const tabId = sender.tab?.id;
+  if (!tabId || !activeSession || tabId !== activeSession.targetTabId) throw new Error("This tab does not own the active measurement.");
+  return tabId;
+}
+
+async function stopOffscreenSafely(): Promise<void> {
+  if (!await chrome.offscreen.hasDocument?.()) return;
+  const response = await sendOffscreen({ type: "offscreen:stop" }).catch(() => null);
+  if (response?.ok) return;
+  await chrome.offscreen.closeDocument().catch(() => undefined);
+  if (await chrome.offscreen.hasDocument?.()) throw new Error(response?.error ?? "The offscreen audio engine could not be stopped.");
 }
 
 async function ensureOffscreen(): Promise<void> {
@@ -103,23 +136,28 @@ async function persist(): Promise<void> {
 async function stopCapture(): Promise<{ ok: true }> {
   await initialize(); const stopped = activeSession;
   if (activeSession) { activeSession.captureStatus = "stopping"; await persist(); }
-  await sendOffscreen({ type: "offscreen:stop" }).catch(() => null); await restoreFor(stopped);
-  activeSession = null; lastFrame = null; lastFrameSequence = -1; previousPlayback = null; await persist();
+  try { await stopOffscreenSafely(); }
+  catch (error) {
+    if (activeSession) { activeSession.captureStatus = "error"; await persist(); }
+    if (stopped?.targetTabId) await chrome.tabs.sendMessage(stopped.targetTabId, { type: "overlay:error", error: "오디오 캡처를 완전히 종료하지 못했습니다. 확장 프로그램을 다시 로드해 주세요." }).catch(() => undefined);
+    throw error;
+  } finally { await restoreFor(stopped); }
+  activeSession = null; lastFrame = null; lastFrameSequence = -1; previousPlayback = null; measurementOwnerPort = null; await persist();
   if (stopped?.targetTabId) chrome.tabs.sendMessage(stopped.targetTabId, { type: "capture:stopped" }).catch(() => undefined);
   return { ok: true };
 }
 
 async function settings(): Promise<{ presetId: string; inputGainDb: number; language: Language; themeId: ThemeId; continuousMode: ContinuousMode; linearViewport: LinearViewport; radarSeconds: number; uiMode: UiMode }> {
   const stored = await chrome.storage.local.get(["v4PresetId", "v4InputGainDb", "v4Language", "v4ThemeId", "v4ContinuousMode", "v4LinearViewport", "v4RadarSeconds", "v4UiMode", "v3PresetId", "v3InputGainDb", "v3Language", "presetId", "inputGainDb"]);
-  const language = ["ko", "en", "ja"].includes(stored.v4Language) ? stored.v4Language : stored.v3Language === "en" ? "en" : "ko";
+  const language = sanitizeLanguage(stored.v4Language, stored.v3Language === "en" ? "en" : "ko");
   const themeId = getTheme(stored.v4ThemeId).id;
   return {
-    presetId: stored.v4PresetId ?? stored.v3PresetId ?? stored.presetId ?? "youtube-reference",
-    inputGainDb: Number(stored.v4InputGainDb ?? stored.v3InputGainDb ?? stored.inputGainDb ?? 0), language, themeId,
-    continuousMode: stored.v4ContinuousMode === "radar" ? "radar" : "linear",
-    linearViewport: stored.v4LinearViewport ?? { timeSpan: 60, timeEnd: null, minLu: -42, maxLu: 0, follow: true },
-    radarSeconds: [60, 300, 600, 1800].includes(stored.v4RadarSeconds) ? stored.v4RadarSeconds : 300,
-    uiMode: stored.v4UiMode === "simple" ? "simple" : "expert"
+    presetId: sanitizePresetId(stored.v4PresetId ?? stored.v3PresetId ?? stored.presetId),
+    inputGainDb: clampNumber(stored.v4InputGainDb ?? stored.v3InputGainDb ?? stored.inputGainDb, -24, 24, 0), language, themeId,
+    continuousMode: sanitizeContinuousMode(stored.v4ContinuousMode),
+    linearViewport: sanitizeLinearViewport(stored.v4LinearViewport, { timeSpan: 60, timeEnd: null, minLu: -42, maxLu: 0, follow: true }),
+    radarSeconds: sanitizeRadarSeconds(stored.v4RadarSeconds),
+    uiMode: sanitizeUiMode(stored.v4UiMode)
   };
 }
 
@@ -193,7 +231,7 @@ async function resetSession(reason: "reset" | "trim" = "reset", profileId?: stri
   const oldId = activeSession.id; const profile = getProfile(profileId ?? activeSession.presetId);
   activeSession = {
     ...activeSession, id: crypto.randomUUID(), captureEpoch: crypto.randomUUID(), presetId: profile.id,
-    inputGainDb: Number.isFinite(inputGainDb) ? Number(inputGainDb) : activeSession.inputGainDb,
+    inputGainDb: clampNumber(inputGainDb, -24, 24, activeSession.inputGainDb),
     startedAt: Date.now(), endedAt: null, captureStatus: "capturing"
   };
   lastFrame = null; lastFrameSequence = -1; previousPlayback = activeSession.playback;
@@ -274,54 +312,75 @@ chrome.commands.onCommand.addListener((command) => { void (async () => {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const run = async (): Promise<any> => {
-    await initialize(); const fromOffscreen = sender.url === chrome.runtime.getURL(OFFSCREEN_URL);
-    if (message?.type === "source:update") return updatePlayback(message.playback);
-    if (message?.type === "capture:stop") return stopCapture();
-    if (message?.type === "capture:reset") return resetSession("reset");
+    await initialize(); const role = senderRole(sender); const fromOffscreen = role === "offscreen";
+    if (message?.type === "source:update") {
+      requireActiveContent(sender); const playback = sanitizePlayback(message.playback);
+      if (!playback) throw new Error("Invalid YouTube playback state.");
+      return updatePlayback(playback);
+    }
+    if (message?.type === "capture:stop") { requireActiveContent(sender); return stopCapture(); }
+    if (message?.type === "capture:reset") { requireActiveContent(sender); return resetSession("reset"); }
     if (message?.type === "capture:start-detected") {
+      requireRole(sender, "studio");
       const tabs = await chrome.tabs.query({ url: ["https://www.youtube.com/*", "https://m.youtube.com/*"] });
       const candidates = tabs.filter((tab) => tab.id && parseYouTubeVideoId(tab.url)).sort((a, b) => Number(b.audible) - Number(a.audible) || Number(b.active) - Number(a.active));
       if (!candidates[0]) throw new Error("재생 가능한 YouTube 탭을 찾지 못했습니다."); return startForTab(candidates[0]);
     }
     if (message?.type === "source:detect-youtube") {
+      requireRole(sender, "studio");
       const tabs = await chrome.tabs.query({ url: ["https://www.youtube.com/*", "https://m.youtube.com/*"] });
       const candidates = tabs.filter((tab) => tab.id && parseYouTubeVideoId(tab.url)).sort((a, b) => Number(b.audible) - Number(a.audible));
       return { ok: true, source: candidates[0] ?? null, candidates };
     }
     if (message?.type === "capture:configure") {
-      const options = message.options ?? {}; const profile = getProfile(options.presetId ?? activeSession?.presetId);
-      const trimChanged = Boolean(activeSession && Number.isFinite(options.inputGainDb) && Number(options.inputGainDb) !== activeSession.inputGainDb);
+      requireActiveContent(sender);
+      const currentSettings = await settings();
+      const options = sanitizeCaptureOptions(message.options, { ...currentSettings, monitorGain: activeSession?.monitorGain ?? 1, presetId: activeSession?.presetId ?? currentSettings.presetId, inputGainDb: activeSession?.inputGainDb ?? currentSettings.inputGainDb });
+      const profile = getProfile(options.presetId ?? activeSession?.presetId);
+      const trimChanged = Boolean(activeSession && options.inputGainDb !== undefined && options.inputGainDb !== activeSession.inputGainDb);
       if (activeSession) {
         activeSession.presetId = profile.id;
-        if (Number.isFinite(options.inputGainDb)) activeSession.inputGainDb = options.inputGainDb;
-        if (Number.isFinite(options.monitorGain)) activeSession.monitorGain = options.monitorGain;
+        if (options.inputGainDb !== undefined) activeSession.inputGainDb = options.inputGainDb;
+        if (options.monitorGain !== undefined) activeSession.monitorGain = options.monitorGain;
         await persist();
       }
-      await chrome.storage.local.set({
-        v4PresetId: profile.id, v4InputGainDb: options.inputGainDb ?? activeSession?.inputGainDb ?? 0,
-        ...(options.themeId ? { v4ThemeId: options.themeId } : {}), ...(options.language ? { v4Language: options.language } : {}),
-        ...(options.continuousMode ? { v4ContinuousMode: options.continuousMode } : {}), ...(options.linearViewport ? { v4LinearViewport: options.linearViewport } : {}),
-        ...(options.radarSeconds ? { v4RadarSeconds: options.radarSeconds } : {}), ...(options.uiMode ? { v4UiMode: options.uiMode } : {})
-      });
+      const storageUpdate: Record<string, unknown> = { v4PresetId: profile.id };
+      if (options.inputGainDb !== undefined) storageUpdate.v4InputGainDb = options.inputGainDb;
+      if (options.themeId) storageUpdate.v4ThemeId = options.themeId;
+      if (options.language) storageUpdate.v4Language = options.language;
+      if (options.continuousMode) storageUpdate.v4ContinuousMode = options.continuousMode;
+      if (options.linearViewport) storageUpdate.v4LinearViewport = options.linearViewport;
+      if (options.radarSeconds) storageUpdate.v4RadarSeconds = options.radarSeconds;
+      if (options.uiMode) storageUpdate.v4UiMode = options.uiMode;
+      await chrome.storage.local.set(storageUpdate);
       if (trimChanged) return resetSession("trim", profile.id, Number(options.inputGainDb));
       return sendOffscreen({ type: "offscreen:configure", profile, options: { ...options, targetLufs: profile.targetLufs, toleranceLu: profile.toleranceLu, maxTruePeakDb: profile.maxTruePeakDb, vuReferenceDbfs: profile.vuReferenceDbfs } });
     }
     if (message?.type === "session:event") {
       if (fromOffscreen) { await forwardToActiveTab(message); return { ok: true }; }
-      return sendOffscreen({ type: "offscreen:event", event: message.event });
+      requireActiveContent(sender);
+      if (message.event?.type !== "dialogue") throw new Error("Unsupported content event.");
+      return sendOffscreen({ type: "offscreen:event", event: { type: "dialogue", severity: "info", label: String(message.event.label ?? "Dialogue marker").slice(0, 160) } });
     }
     if (message?.type === "session:get") {
+      if (role !== "studio") requireActiveContent(sender);
       const state = await sendOffscreen({ type: "offscreen:get-state" }).catch(() => null);
       return { ok: true, session: activeSession ?? state?.session ?? null, frame: lastFrame ?? state?.frame ?? null };
     }
-    if (message?.type === "session:load") return sendOffscreen({ type: "offscreen:load-session", sessionId: message.sessionId ?? activeSession?.id });
-    if (message?.type === "session:list") { await ensureOffscreen(); return sendOffscreen({ type: "offscreen:list-sessions", limit: message.limit }); }
-    if (message?.type === "session:delete") return sendOffscreen({ type: "offscreen:delete-session", sessionId: message.sessionId });
-    if (message?.type === "studio:open-url") return openUrl(message.url);
-    if (message?.type === "studio:open") return openStudio();
+    if (message?.type === "session:load") {
+      const sessionId = sanitizeSessionId(message.sessionId ?? activeSession?.id); if (!sessionId) throw new Error("Invalid session ID.");
+      if (role === "youtube") { requireActiveContent(sender); if (sessionId !== activeSession?.id) throw new Error("This tab may load only its active session."); }
+      else requireRole(sender, "studio");
+      return sendOffscreen({ type: "offscreen:load-session", sessionId });
+    }
+    if (message?.type === "session:list") { requireRole(sender, "studio"); await ensureOffscreen(); return sendOffscreen({ type: "offscreen:list-sessions", limit: clampNumber(message.limit, 1, 100, 100) }); }
+    if (message?.type === "session:delete") { requireRole(sender, "studio"); const sessionId = sanitizeSessionId(message.sessionId); if (!sessionId) throw new Error("Invalid session ID."); return sendOffscreen({ type: "offscreen:delete-session", sessionId }); }
+    if (message?.type === "studio:open-url") { requireRole(sender, "studio"); if (typeof message.url !== "string" || message.url.length > 2_048) throw new Error("Invalid YouTube URL."); return openUrl(message.url); }
+    if (message?.type === "studio:open") { requireRole(sender, "studio"); return openStudio(); }
     if (message?.type === "meter:frame") {
+      requireRole(sender, "offscreen");
       if (!activeSession || message.frame?.captureEpoch !== activeSession.captureEpoch || message.frame.sequence <= lastFrameSequence) return { ok: true, ignored: true };
-      lastFrame = message.frame; lastFrameSequence = message.frame.sequence; await forwardToActiveTab(message); return { ok: true };
+      lastFrame = message.frame; lastFrameSequence = message.frame.sequence; await forwardToActiveTab({ type: "meter:frame", frame: message.frame, session: activeSession }); return { ok: true };
     }
     if (message?.type === "capture:ended" && fromOffscreen) {
       const current = activeSession;
@@ -329,9 +388,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         current.captureStatus = "error"; await persist(); await forwardToActiveTab({ type: "overlay:error", error: "오디오 캡처가 종료되었습니다. 확장 아이콘을 눌러 다시 시작하세요." }); return stopCapture();
       }
     }
-    if (message?.type === "visualization:frame") { if (fromOffscreen) await forwardToActiveTab(message); return { ok: true }; }
+    if (message?.type === "visualization:frame") { requireRole(sender, "offscreen"); await forwardToActiveTab(message); return { ok: true }; }
     if (message?.type === "capture:started" || message?.type === "capture:stopped" || message?.type === "storage:pressure") {
-      if (fromOffscreen) await forwardToActiveTab(message); return { ok: true };
+      requireRole(sender, "offscreen"); await forwardToActiveTab(message); return { ok: true };
     }
     return { ok: false, error: `Unknown message: ${message?.type ?? "none"}`, sender: sender.url };
   };
@@ -340,3 +399,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => { if (activeSession?.targetTabId === tabId) stopCapture().catch(() => undefined); });
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (activeSession?.targetTabId === tabId && changeInfo.url && !isYouTubeUrl(changeInfo.url)) stopCapture().catch(() => undefined);
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  const sender = port.sender;
+  if (port.name !== MEASUREMENT_PORT || !sender || senderRole(sender) !== "youtube") { port.disconnect(); return; }
+  let boundEpoch: string | null = null;
+  port.onMessage.addListener((message) => {
+    void initialize().then(() => {
+      if (message?.type !== "bind" && message?.type !== "heartbeat") return;
+      const current = activeSession;
+      if (!current || sender.tab?.id !== current.targetTabId || message.captureEpoch !== current.captureEpoch) { port.disconnect(); return; }
+      const previousOwner = measurementOwnerPort; measurementOwnerPort = port;
+      if (previousOwner && previousOwner !== port) previousOwner.disconnect();
+      boundEpoch = current.captureEpoch;
+    }).catch(() => port.disconnect());
+  });
+  port.onDisconnect.addListener(() => {
+    if (measurementOwnerPort !== port) return;
+    measurementOwnerPort = null;
+    if (boundEpoch && activeSession?.captureEpoch === boundEpoch && activeSession.targetTabId === sender.tab?.id) stopCapture().catch(() => undefined);
+  });
+});

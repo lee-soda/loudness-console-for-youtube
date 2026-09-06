@@ -1,7 +1,9 @@
 import { getProfile } from "./presets";
 import { DEFAULT_THEME_ID } from "./themes";
-import { deleteSession, listSessions, loadSession, putEvent, putFrames, putSession, storagePressure } from "./session-db";
+import { enforceSessionRetention, deleteSession, listSessions, loadSession, putEvent, putFrames, putSession, storagePressure } from "./session-db";
 import type { ContinuousMode, Language, LinearViewport, MeasurementFrame, PlaybackState, QCEvent, SessionRecord, SessionState, StandardProfile, ThemeId, UiMode, VisualizationFrame } from "./types";
+import { MAX_PENDING_FRAMES, MAX_SESSION_EVENTS, MAX_SESSION_SECONDS } from "./limits";
+import { clampNumber, sanitizeCaptureOptions, sanitizeContinuousMode, sanitizeLanguage, sanitizeLinearViewport, sanitizeRadarSeconds, sanitizeSessionId, sanitizeThemeId, sanitizeUiMode } from "./validation";
 
 let audioContext: AudioContext | null = null;
 let mediaStream: MediaStream | null = null;
@@ -48,7 +50,8 @@ async function flushFrames(): Promise<void> {
   try { await putFrames(frames); }
   catch (error) {
     diagnostics.databaseErrors += 1; diagnostics.lastError = error instanceof Error ? error.message : String(error);
-    for (const frame of frames) pendingFrames.set(Math.floor(frame.elapsed), frame);
+    storageIncomplete = true; pendingFrames.clear();
+    post({ type: "storage:pressure", pressure: null, recordingStopped: true, reason: "database-error" });
   }
 }
 
@@ -56,10 +59,13 @@ async function closeAudio(): Promise<void> {
   if (visualizationTimer !== null) window.clearInterval(visualizationTimer);
   if (persistenceTimer !== null) window.clearInterval(persistenceTimer);
   visualizationTimer = null; persistenceTimer = null; await flushFrames();
-  try { workletNode?.disconnect(); sourceNode?.disconnect(); monitorNode?.disconnect(); splitterNode?.disconnect(); silentNode?.disconnect(); } catch { /* Already disconnected. */ }
-  for (const track of mediaStream?.getTracks() ?? []) track.stop();
-  if (audioContext && audioContext.state !== "closed") await audioContext.close();
-  audioContext = null; mediaStream = null; sourceNode = null; monitorNode = null; silentNode = null; splitterNode = null; analyzers = []; timeDomainBuffers = []; frequencyBuffers = []; workletNode = null;
+  try {
+    try { workletNode?.disconnect(); sourceNode?.disconnect(); monitorNode?.disconnect(); splitterNode?.disconnect(); silentNode?.disconnect(); } catch { /* Already disconnected. */ }
+    for (const track of mediaStream?.getTracks() ?? []) track.stop();
+    if (audioContext && audioContext.state !== "closed") await audioContext.close();
+  } finally {
+    audioContext = null; mediaStream = null; sourceNode = null; monitorNode = null; silentNode = null; splitterNode = null; analyzers = []; timeDomainBuffers = []; frequencyBuffers = []; workletNode = null;
+  }
 }
 
 function recordFor(session: SessionState, endedAt: number | null = null): SessionRecord {
@@ -72,13 +78,22 @@ function recordFor(session: SessionState, endedAt: number | null = null): Sessio
 
 async function finalizeSession(): Promise<void> {
   if (!activeSession) return;
-  await flushFrames(); await putSession(recordFor(activeSession, Date.now()));
+  await flushFrames();
+  if (!storageIncomplete) await putSession(recordFor(activeSession, Date.now()));
 }
 
-async function stopCapture(): Promise<void> {
-  await finalizeSession(); const ended = activeSession; await closeAudio();
-  activeSession = null; lastFrame = null; frameCount = 0; eventCount = 0; lastSequence = -1; visualizationSequence = 0;
-  pendingFrames.clear(); post({ type: "capture:stopped", session: ended });
+async function stopCapture(): Promise<{ finalizationError: string | null }> {
+  const ended = activeSession; let finalizationError: string | null = null;
+  try { await finalizeSession(); }
+  catch (error) {
+    finalizationError = error instanceof Error ? error.message : String(error);
+    diagnostics.databaseErrors += 1; diagnostics.lastError = finalizationError; storageIncomplete = true;
+  } finally {
+    await closeAudio().catch((error) => { finalizationError ??= error instanceof Error ? error.message : String(error); });
+    activeSession = null; lastFrame = null; frameCount = 0; eventCount = 0; lastSequence = -1; visualizationSequence = 0;
+    pendingFrames.clear(); post({ type: "capture:stopped", session: ended, finalizationError });
+  }
+  return { finalizationError };
 }
 
 function makeAnalyzer(): AnalyserNode {
@@ -140,7 +155,12 @@ async function sendVisualization(): Promise<void> {
 }
 
 async function checkStorage(): Promise<void> {
-  const pressure = await storagePressure();
+  let pressure;
+  try { pressure = await storagePressure(); }
+  catch (error) {
+    diagnostics.databaseErrors += 1; diagnostics.lastError = error instanceof Error ? error.message : String(error);
+    storageIncomplete = true; pendingFrames.clear(); return;
+  }
   if (pressure.ratio >= 0.95) { storageIncomplete = true; pendingFrames.clear(); }
   if (pressure.ratio >= 0.7) post({ type: "storage:pressure", pressure, recordingStopped: storageIncomplete });
 }
@@ -148,10 +168,16 @@ async function checkStorage(): Promise<void> {
 async function storeFrame(frame: MeasurementFrame): Promise<void> {
   if (!activeSession || frame.captureEpoch !== activeSession.captureEpoch || frame.sequence <= lastSequence) return;
   lastSequence = frame.sequence; lastFrame = frame; frameCount += 1;
-  if (!storageIncomplete) pendingFrames.set(Math.floor(frame.elapsed), frame);
+  if (frame.elapsed >= MAX_SESSION_SECONDS) storageIncomplete = true;
+  if (!storageIncomplete) {
+    pendingFrames.set(Math.floor(frame.elapsed), frame);
+    if (pendingFrames.size > MAX_PENDING_FRAMES) { storageIncomplete = true; pendingFrames.clear(); }
+  }
   if (frame.sequence % 100 === 0) {
-    try { await putSession(recordFor(activeSession)); }
-    catch (error) { diagnostics.databaseErrors += 1; diagnostics.lastError = error instanceof Error ? error.message : String(error); }
+    if (!storageIncomplete) {
+      try { await putSession(recordFor(activeSession)); }
+      catch (error) { diagnostics.databaseErrors += 1; diagnostics.lastError = error instanceof Error ? error.message : String(error); storageIncomplete = true; pendingFrames.clear(); }
+    }
   }
   if (frame.sequence % 300 === 0) await checkStorage();
   const transitions: Array<[keyof typeof lastFlags, QCEvent["type"], QCEvent["severity"], string, number | undefined, number | undefined]> = [
@@ -174,27 +200,30 @@ async function addEvent(partial: Pick<QCEvent, "type" | "severity" | "label"> & 
     mediaTime: partial.mediaTime ?? activeSession.playback?.currentTime ?? null, label: partial.label, value: partial.value, threshold: partial.threshold
   };
   eventCount += 1;
-  try { await putEvent(event); } catch (error) { diagnostics.databaseErrors += 1; diagnostics.lastError = error instanceof Error ? error.message : String(error); }
+  if (!storageIncomplete && eventCount <= MAX_SESSION_EVENTS) {
+    try { await putEvent(event); }
+    catch (error) { diagnostics.databaseErrors += 1; diagnostics.lastError = error instanceof Error ? error.message : String(error); storageIncomplete = true; pendingFrames.clear(); }
+  } else if (eventCount > MAX_SESSION_EVENTS) storageIncomplete = true;
   post({ type: "session:event", event }); return event;
 }
 
 async function startCapture(message: { streamId: string; session: SessionState; profile: StandardProfile; inputGainDb: number; monitorGain?: number; preferences?: { themeId?: ThemeId; language?: Language; continuousMode?: ContinuousMode; linearViewport?: LinearViewport; radarSeconds?: number; uiMode?: UiMode } }): Promise<void> {
   await stopCapture();
   const preferences = message.preferences;
-  if (preferences?.themeId) themeId = preferences.themeId;
-  if (preferences?.language) language = preferences.language;
-  if (preferences?.continuousMode) continuousMode = preferences.continuousMode;
-  if (preferences?.linearViewport) linearViewport = preferences.linearViewport;
-  if (preferences?.radarSeconds) radarSeconds = preferences.radarSeconds;
-  visualizationEnabled = preferences?.uiMode !== "simple";
-  activeSession = message.session; activeProfile = message.profile ?? getProfile(message.session.presetId); inputGainDb = message.inputGainDb ?? 0;
+  themeId = sanitizeThemeId(preferences?.themeId, themeId);
+  language = sanitizeLanguage(preferences?.language, language);
+  continuousMode = sanitizeContinuousMode(preferences?.continuousMode, continuousMode);
+  linearViewport = sanitizeLinearViewport(preferences?.linearViewport, linearViewport);
+  radarSeconds = sanitizeRadarSeconds(preferences?.radarSeconds, radarSeconds);
+  visualizationEnabled = sanitizeUiMode(preferences?.uiMode, "expert") !== "simple";
+  activeSession = message.session; activeProfile = getProfile(message.profile?.id ?? message.session.presetId); inputGainDb = clampNumber(message.inputGainDb, -24, 24, 0);
   lastFrame = null; frameCount = 0; eventCount = 0; lastSequence = -1; visualizationSequence = 0; storageIncomplete = false; pendingFrames.clear();
   diagnostics = { droppedVisualizationFrames: 0, databaseErrors: 0, lastError: null }; lastFlags = { clipped: false, overTruePeak: false, negativeCorrelation: false };
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: { chromeMediaSource: "tab", chromeMediaSourceId: message.streamId } } as MediaTrackConstraints, video: false });
     audioContext = new AudioContext({ latencyHint: "interactive" });
     await audioContext.audioWorklet.addModule(chrome.runtime.getURL("dist/worklet.js"));
-    sourceNode = audioContext.createMediaStreamSource(mediaStream); monitorNode = audioContext.createGain(); monitorNode.gain.value = message.monitorGain ?? activeSession.monitorGain ?? 1;
+    sourceNode = audioContext.createMediaStreamSource(mediaStream); monitorNode = audioContext.createGain(); monitorNode.gain.value = clampNumber(message.monitorGain ?? activeSession.monitorGain, 0, 1, 1);
     silentNode = audioContext.createGain(); silentNode.gain.value = 0; silentNode.connect(audioContext.destination);
     splitterNode = audioContext.createChannelSplitter(2); analyzers = [makeAnalyzer(), makeAnalyzer()]; timeDomainBuffers = []; frequencyBuffers = [];
     workletNode = new AudioWorkletNode(audioContext, "youtube-loudness-v4", {
@@ -209,7 +238,7 @@ async function startCapture(message: { streamId: string; session: SessionState; 
     sourceNode.connect(splitterNode); splitterNode.connect(analyzers[0], 0); splitterNode.connect(analyzers[1], 1);
     mediaStream.getAudioTracks()[0]?.addEventListener("ended", () => post({ type: "capture:ended", captureEpoch: activeSession?.captureEpoch }));
     visualizationTimer = window.setInterval(() => sendVisualization(), 67); persistenceTimer = window.setInterval(() => flushFrames(), 5000);
-    activeSession.captureStatus = "capturing"; await putSession(recordFor(activeSession)); await audioContext.resume(); post({ type: "capture:started", session: activeSession });
+    activeSession.captureStatus = "capturing"; await putSession(recordFor(activeSession)); await enforceSessionRetention(); await audioContext.resume(); post({ type: "capture:started", session: activeSession });
   } catch (error) {
     diagnostics.lastError = error instanceof Error ? error.message : String(error);
     if (activeSession) { activeSession.captureStatus = "error"; await putSession(recordFor(activeSession)); }
@@ -218,31 +247,41 @@ async function startCapture(message: { streamId: string; session: SessionState; 
 }
 
 async function beginNewSession(message: { session: SessionState; profile: StandardProfile; inputGainDb?: number }): Promise<void> {
-  await finalizeSession(); activeSession = message.session; activeProfile = message.profile; inputGainDb = Number.isFinite(message.inputGainDb) ? Number(message.inputGainDb) : activeSession.inputGainDb; lastFrame = null; frameCount = 0; eventCount = 0; lastSequence = -1; pendingFrames.clear();
+  try { await finalizeSession(); }
+  catch (error) { diagnostics.databaseErrors += 1; diagnostics.lastError = error instanceof Error ? error.message : String(error); storageIncomplete = true; pendingFrames.clear(); }
+  activeSession = message.session; activeProfile = getProfile(message.profile?.id ?? message.session.presetId); inputGainDb = clampNumber(message.inputGainDb, -24, 24, activeSession.inputGainDb); lastFrame = null; frameCount = 0; eventCount = 0; lastSequence = -1; storageIncomplete = false; pendingFrames.clear();
   workletNode?.port.postMessage({ type: "new-session", options: {
     sessionId: activeSession.id, captureEpoch: activeSession.captureEpoch, startedAt: activeSession.startedAt, inputGainDb,
     targetLufs: activeProfile.targetLufs, toleranceLu: activeProfile.toleranceLu, maxTruePeakDb: activeProfile.maxTruePeakDb, vuReferenceDbfs: activeProfile.vuReferenceDbfs
   } });
-  await putSession(recordFor(activeSession));
+  await putSession(recordFor(activeSession)); await enforceSessionRetention();
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+function isServiceWorkerSender(sender: chrome.runtime.MessageSender): boolean {
+  if (sender.id !== chrome.runtime.id || sender.tab) return false;
+  const backgroundUrl = chrome.runtime.getURL("dist/background.js");
+  return !sender.url || sender.url === backgroundUrl;
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.target !== "offscreen") return false;
+  if (!isServiceWorkerSender(sender)) { sendResponse({ ok: false, error: "Unauthorized offscreen command." }); return false; }
   const run = async (): Promise<unknown> => {
     if (message.type === "offscreen:start") { await startCapture(message); return { ok: true }; }
-    if (message.type === "offscreen:stop") { await stopCapture(); return { ok: true }; }
+    if (message.type === "offscreen:stop") { const result = await stopCapture(); return { ok: true, ...result }; }
     if (message.type === "offscreen:new-session") { await beginNewSession(message); return { ok: true }; }
     if (message.type === "offscreen:configure") {
-      if (Number.isFinite(message.options?.inputGainDb)) inputGainDb = message.options.inputGainDb;
-      if (Number.isFinite(message.options?.monitorGain) && monitorNode) { monitorNode.gain.setTargetAtTime(message.options.monitorGain, audioContext?.currentTime ?? 0, 0.02); if (activeSession) activeSession.monitorGain = message.options.monitorGain; }
-      if (message.options?.themeId) themeId = message.options.themeId;
-      if (message.options?.language) language = message.options.language;
-      if (message.options?.continuousMode) continuousMode = message.options.continuousMode;
-      if (message.options?.linearViewport) linearViewport = message.options.linearViewport;
-      if (message.options?.radarSeconds) radarSeconds = message.options.radarSeconds;
-      if (message.options?.uiMode) visualizationEnabled = message.options.uiMode !== "simple";
-      if (message.profile) activeProfile = message.profile;
-      workletNode?.port.postMessage({ type: "configure", options: message.options ?? {} }); return { ok: true };
+      const safe = sanitizeCaptureOptions(message.options, { presetId: activeProfile.id, inputGainDb, monitorGain: activeSession?.monitorGain ?? 1, language, themeId, continuousMode, linearViewport, radarSeconds, uiMode: visualizationEnabled ? "expert" : "simple" });
+      if (safe.inputGainDb !== undefined) inputGainDb = safe.inputGainDb;
+      if (safe.monitorGain !== undefined && monitorNode) { monitorNode.gain.setTargetAtTime(safe.monitorGain, audioContext?.currentTime ?? 0, 0.02); if (activeSession) activeSession.monitorGain = safe.monitorGain; }
+      if (safe.themeId) themeId = safe.themeId;
+      if (safe.language) language = safe.language;
+      if (safe.continuousMode) continuousMode = safe.continuousMode;
+      if (safe.linearViewport) linearViewport = safe.linearViewport;
+      if (safe.radarSeconds) radarSeconds = safe.radarSeconds;
+      if (safe.uiMode) visualizationEnabled = safe.uiMode !== "simple";
+      if (message.profile) activeProfile = getProfile(message.profile.id);
+      workletNode?.port.postMessage({ type: "configure", options: safe }); return { ok: true };
     }
     if (message.type === "offscreen:playback") {
       if (activeSession) {
@@ -255,9 +294,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message.type === "offscreen:reset") { workletNode?.port.postMessage({ type: "reset" }); pendingFrames.clear(); return { ok: true }; }
     if (message.type === "offscreen:event") return { ok: true, event: await addEvent(message.event) };
     if (message.type === "offscreen:get-state") return { ok: true, frame: lastFrame, session: activeSession, audioState: audioContext?.state ?? "closed" };
-    if (message.type === "offscreen:load-session") return { ok: true, ...(await loadSession(message.sessionId ?? activeSession?.id ?? "")) };
-    if (message.type === "offscreen:list-sessions") return { ok: true, sessions: await listSessions(message.limit ?? 100) };
-    if (message.type === "offscreen:delete-session") { await deleteSession(message.sessionId); return { ok: true }; }
+    if (message.type === "offscreen:load-session") { const sessionId = sanitizeSessionId(message.sessionId ?? activeSession?.id); return { ok: true, ...(await loadSession(sessionId ?? "")) }; }
+    if (message.type === "offscreen:list-sessions") return { ok: true, sessions: await listSessions(clampNumber(message.limit, 1, 100, 100)) };
+    if (message.type === "offscreen:delete-session") { const sessionId = sanitizeSessionId(message.sessionId); if (!sessionId) throw new Error("Invalid session ID."); await deleteSession(sessionId); return { ok: true }; }
     return { ok: false, error: "Unknown offscreen message." };
   };
   run().then(sendResponse).catch((error) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }));

@@ -330,6 +330,14 @@ function getTheme(id) {
   return THEMES.find((theme) => theme.id === normalized) ?? THEMES[0];
 }
 
+// src/v3/limits.ts
+var MAX_SESSION_SECONDS = 8 * 60 * 60;
+var MAX_SESSION_FRAMES = MAX_SESSION_SECONDS;
+var MAX_SESSION_EVENTS = 1e4;
+var MAX_PENDING_FRAMES = 300;
+var MAX_STORED_SESSIONS = 200;
+var MAX_SESSION_LIST_LIMIT = MAX_STORED_SESSIONS + 1;
+
 // src/v3/session-db.ts
 var DB_NAME = "youtube-loudness-console";
 var DB_VERSION = 2;
@@ -442,8 +450,8 @@ function cursorValues(source, range, direction = "next", limit = Infinity) {
 async function loadSession(sessionId) {
   return transaction(["sessions", "frames", "events"], "readonly", async (tx) => {
     const sessionRequest = requestResult(tx.objectStore("sessions").get(sessionId));
-    const frameRequest = cursorValues(tx.objectStore("frames").index("sessionId"), IDBKeyRange.only(sessionId));
-    const eventRequest = cursorValues(tx.objectStore("events").index("sessionId"), IDBKeyRange.only(sessionId));
+    const frameRequest = cursorValues(tx.objectStore("frames").index("sessionId"), IDBKeyRange.only(sessionId), "next", MAX_SESSION_FRAMES);
+    const eventRequest = cursorValues(tx.objectStore("events").index("sessionId"), IDBKeyRange.only(sessionId), "next", MAX_SESSION_EVENTS);
     const [session, frameRows, events] = await Promise.all([sessionRequest, frameRequest, eventRequest]);
     return {
       session: session ? normalizedSession(session) : null,
@@ -456,7 +464,7 @@ async function listSessions(limit = 100) {
   return transaction(["sessions"], "readonly", async (tx) => {
     const store = tx.objectStore("sessions");
     const source = store.indexNames.contains("startedAt") ? store.index("startedAt") : store;
-    const sessions = await cursorValues(source, void 0, "prev", limit);
+    const sessions = await cursorValues(source, void 0, "prev", Math.max(1, Math.min(MAX_SESSION_LIST_LIMIT, Math.floor(limit))));
     return sessions.map(normalizedSession);
   });
 }
@@ -484,11 +492,67 @@ async function deleteSession(sessionId) {
     ]);
   });
 }
+async function enforceSessionRetention() {
+  const sessions = await listSessions(MAX_STORED_SESSIONS + 1);
+  for (const session of sessions.slice(MAX_STORED_SESSIONS)) await deleteSession(session.id);
+}
 async function storagePressure() {
   const estimate = await navigator.storage?.estimate?.();
   const usage = estimate?.usage ?? 0;
   const quota = estimate?.quota ?? 0;
   return { usage, quota, ratio: quota > 0 ? usage / quota : 0 };
+}
+
+// src/v3/validation.ts
+function clampNumber(value, min, max, fallback) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback;
+}
+function sanitizeLanguage(value, fallback = "ko") {
+  return value === "ko" || value === "en" || value === "ja" ? value : fallback;
+}
+function sanitizeThemeId(value, fallback) {
+  return THEMES.some((theme) => theme.id === value) ? value : fallback;
+}
+function sanitizeContinuousMode(value, fallback = "linear") {
+  return value === "radar" || value === "linear" ? value : fallback;
+}
+function sanitizeUiMode(value, fallback = "expert") {
+  return value === "simple" || value === "expert" ? value : fallback;
+}
+function sanitizeRadarSeconds(value, fallback = 300) {
+  const number = Number(value);
+  return [60, 300, 600, 1800].includes(number) ? number : fallback;
+}
+function sanitizeLinearViewport(value, fallback) {
+  if (!value || typeof value !== "object") return fallback;
+  const input = value;
+  const minLu = clampNumber(input.minLu, -70, -3, fallback.minLu);
+  const maxLu = clampNumber(input.maxLu, minLu + 6, 3, fallback.maxLu);
+  const rawSpan = Number(input.timeSpan);
+  const timeSpan = rawSpan === Infinity ? Infinity : clampNumber(rawSpan, 2, 8 * 60 * 60, fallback.timeSpan);
+  const timeEnd = input.timeEnd === null ? null : clampNumber(input.timeEnd, 0, 8 * 60 * 60, 0);
+  return { timeSpan, timeEnd, minLu, maxLu, follow: input.follow !== false };
+}
+function sanitizePresetId(value, fallback = "youtube-reference") {
+  return typeof value === "string" && PROFILES.some((profile) => profile.id === value) ? value : fallback;
+}
+function sanitizeSessionId(value) {
+  return typeof value === "string" && value.length >= 1 && value.length <= 128 && /^[A-Za-z0-9_-]+$/.test(value) ? value : null;
+}
+function sanitizeCaptureOptions(value, fallback) {
+  const input = value && typeof value === "object" ? value : {};
+  const options = {};
+  if ("presetId" in input) options.presetId = sanitizePresetId(input.presetId, fallback.presetId);
+  if ("inputGainDb" in input) options.inputGainDb = clampNumber(input.inputGainDb, -24, 24, fallback.inputGainDb);
+  if ("monitorGain" in input) options.monitorGain = clampNumber(input.monitorGain, 0, 1, fallback.monitorGain);
+  if ("language" in input) options.language = sanitizeLanguage(input.language, fallback.language);
+  if ("themeId" in input) options.themeId = sanitizeThemeId(input.themeId, fallback.themeId);
+  if ("continuousMode" in input) options.continuousMode = sanitizeContinuousMode(input.continuousMode, fallback.continuousMode);
+  if ("linearViewport" in input) options.linearViewport = sanitizeLinearViewport(input.linearViewport, fallback.linearViewport);
+  if ("radarSeconds" in input) options.radarSeconds = sanitizeRadarSeconds(input.radarSeconds, fallback.radarSeconds);
+  if ("uiMode" in input) options.uiMode = sanitizeUiMode(input.uiMode, fallback.uiMode);
+  return options;
 }
 
 // src/v3/offscreen.ts
@@ -540,7 +604,9 @@ async function flushFrames() {
   } catch (error) {
     diagnostics.databaseErrors += 1;
     diagnostics.lastError = error instanceof Error ? error.message : String(error);
-    for (const frame of frames) pendingFrames.set(Math.floor(frame.elapsed), frame);
+    storageIncomplete = true;
+    pendingFrames.clear();
+    post({ type: "storage:pressure", pressure: null, recordingStopped: true, reason: "database-error" });
   }
 }
 async function closeAudio() {
@@ -550,25 +616,28 @@ async function closeAudio() {
   persistenceTimer = null;
   await flushFrames();
   try {
-    workletNode?.disconnect();
-    sourceNode?.disconnect();
-    monitorNode?.disconnect();
-    splitterNode?.disconnect();
-    silentNode?.disconnect();
-  } catch {
+    try {
+      workletNode?.disconnect();
+      sourceNode?.disconnect();
+      monitorNode?.disconnect();
+      splitterNode?.disconnect();
+      silentNode?.disconnect();
+    } catch {
+    }
+    for (const track of mediaStream?.getTracks() ?? []) track.stop();
+    if (audioContext && audioContext.state !== "closed") await audioContext.close();
+  } finally {
+    audioContext = null;
+    mediaStream = null;
+    sourceNode = null;
+    monitorNode = null;
+    silentNode = null;
+    splitterNode = null;
+    analyzers = [];
+    timeDomainBuffers = [];
+    frequencyBuffers = [];
+    workletNode = null;
   }
-  for (const track of mediaStream?.getTracks() ?? []) track.stop();
-  if (audioContext && audioContext.state !== "closed") await audioContext.close();
-  audioContext = null;
-  mediaStream = null;
-  sourceNode = null;
-  monitorNode = null;
-  silentNode = null;
-  splitterNode = null;
-  analyzers = [];
-  timeDomainBuffers = [];
-  frequencyBuffers = [];
-  workletNode = null;
 }
 function recordFor(session, endedAt = null) {
   return {
@@ -592,20 +661,32 @@ function recordFor(session, endedAt = null) {
 async function finalizeSession() {
   if (!activeSession) return;
   await flushFrames();
-  await putSession(recordFor(activeSession, Date.now()));
+  if (!storageIncomplete) await putSession(recordFor(activeSession, Date.now()));
 }
 async function stopCapture() {
-  await finalizeSession();
   const ended = activeSession;
-  await closeAudio();
-  activeSession = null;
-  lastFrame = null;
-  frameCount = 0;
-  eventCount = 0;
-  lastSequence = -1;
-  visualizationSequence = 0;
-  pendingFrames.clear();
-  post({ type: "capture:stopped", session: ended });
+  let finalizationError = null;
+  try {
+    await finalizeSession();
+  } catch (error) {
+    finalizationError = error instanceof Error ? error.message : String(error);
+    diagnostics.databaseErrors += 1;
+    diagnostics.lastError = finalizationError;
+    storageIncomplete = true;
+  } finally {
+    await closeAudio().catch((error) => {
+      finalizationError ??= error instanceof Error ? error.message : String(error);
+    });
+    activeSession = null;
+    lastFrame = null;
+    frameCount = 0;
+    eventCount = 0;
+    lastSequence = -1;
+    visualizationSequence = 0;
+    pendingFrames.clear();
+    post({ type: "capture:stopped", session: ended, finalizationError });
+  }
+  return { finalizationError };
 }
 function makeAnalyzer() {
   if (!audioContext) throw new Error("Audio context is not ready.");
@@ -695,7 +776,16 @@ async function sendVisualization() {
   }
 }
 async function checkStorage() {
-  const pressure = await storagePressure();
+  let pressure;
+  try {
+    pressure = await storagePressure();
+  } catch (error) {
+    diagnostics.databaseErrors += 1;
+    diagnostics.lastError = error instanceof Error ? error.message : String(error);
+    storageIncomplete = true;
+    pendingFrames.clear();
+    return;
+  }
   if (pressure.ratio >= 0.95) {
     storageIncomplete = true;
     pendingFrames.clear();
@@ -707,13 +797,24 @@ async function storeFrame(frame) {
   lastSequence = frame.sequence;
   lastFrame = frame;
   frameCount += 1;
-  if (!storageIncomplete) pendingFrames.set(Math.floor(frame.elapsed), frame);
+  if (frame.elapsed >= MAX_SESSION_SECONDS) storageIncomplete = true;
+  if (!storageIncomplete) {
+    pendingFrames.set(Math.floor(frame.elapsed), frame);
+    if (pendingFrames.size > MAX_PENDING_FRAMES) {
+      storageIncomplete = true;
+      pendingFrames.clear();
+    }
+  }
   if (frame.sequence % 100 === 0) {
-    try {
-      await putSession(recordFor(activeSession));
-    } catch (error) {
-      diagnostics.databaseErrors += 1;
-      diagnostics.lastError = error instanceof Error ? error.message : String(error);
+    if (!storageIncomplete) {
+      try {
+        await putSession(recordFor(activeSession));
+      } catch (error) {
+        diagnostics.databaseErrors += 1;
+        diagnostics.lastError = error instanceof Error ? error.message : String(error);
+        storageIncomplete = true;
+        pendingFrames.clear();
+      }
     }
   }
   if (frame.sequence % 300 === 0) await checkStorage();
@@ -743,27 +844,31 @@ async function addEvent(partial) {
     threshold: partial.threshold
   };
   eventCount += 1;
-  try {
-    await putEvent(event);
-  } catch (error) {
-    diagnostics.databaseErrors += 1;
-    diagnostics.lastError = error instanceof Error ? error.message : String(error);
-  }
+  if (!storageIncomplete && eventCount <= MAX_SESSION_EVENTS) {
+    try {
+      await putEvent(event);
+    } catch (error) {
+      diagnostics.databaseErrors += 1;
+      diagnostics.lastError = error instanceof Error ? error.message : String(error);
+      storageIncomplete = true;
+      pendingFrames.clear();
+    }
+  } else if (eventCount > MAX_SESSION_EVENTS) storageIncomplete = true;
   post({ type: "session:event", event });
   return event;
 }
 async function startCapture(message) {
   await stopCapture();
   const preferences = message.preferences;
-  if (preferences?.themeId) themeId = preferences.themeId;
-  if (preferences?.language) language = preferences.language;
-  if (preferences?.continuousMode) continuousMode = preferences.continuousMode;
-  if (preferences?.linearViewport) linearViewport = preferences.linearViewport;
-  if (preferences?.radarSeconds) radarSeconds = preferences.radarSeconds;
-  visualizationEnabled = preferences?.uiMode !== "simple";
+  themeId = sanitizeThemeId(preferences?.themeId, themeId);
+  language = sanitizeLanguage(preferences?.language, language);
+  continuousMode = sanitizeContinuousMode(preferences?.continuousMode, continuousMode);
+  linearViewport = sanitizeLinearViewport(preferences?.linearViewport, linearViewport);
+  radarSeconds = sanitizeRadarSeconds(preferences?.radarSeconds, radarSeconds);
+  visualizationEnabled = sanitizeUiMode(preferences?.uiMode, "expert") !== "simple";
   activeSession = message.session;
-  activeProfile = message.profile ?? getProfile(message.session.presetId);
-  inputGainDb = message.inputGainDb ?? 0;
+  activeProfile = getProfile(message.profile?.id ?? message.session.presetId);
+  inputGainDb = clampNumber(message.inputGainDb, -24, 24, 0);
   lastFrame = null;
   frameCount = 0;
   eventCount = 0;
@@ -779,7 +884,7 @@ async function startCapture(message) {
     await audioContext.audioWorklet.addModule(chrome.runtime.getURL("dist/worklet.js"));
     sourceNode = audioContext.createMediaStreamSource(mediaStream);
     monitorNode = audioContext.createGain();
-    monitorNode.gain.value = message.monitorGain ?? activeSession.monitorGain ?? 1;
+    monitorNode.gain.value = clampNumber(message.monitorGain ?? activeSession.monitorGain, 0, 1, 1);
     silentNode = audioContext.createGain();
     silentNode.gain.value = 0;
     silentNode.connect(audioContext.destination);
@@ -816,6 +921,7 @@ async function startCapture(message) {
     persistenceTimer = window.setInterval(() => flushFrames(), 5e3);
     activeSession.captureStatus = "capturing";
     await putSession(recordFor(activeSession));
+    await enforceSessionRetention();
     await audioContext.resume();
     post({ type: "capture:started", session: activeSession });
   } catch (error) {
@@ -829,14 +935,22 @@ async function startCapture(message) {
   }
 }
 async function beginNewSession(message) {
-  await finalizeSession();
+  try {
+    await finalizeSession();
+  } catch (error) {
+    diagnostics.databaseErrors += 1;
+    diagnostics.lastError = error instanceof Error ? error.message : String(error);
+    storageIncomplete = true;
+    pendingFrames.clear();
+  }
   activeSession = message.session;
-  activeProfile = message.profile;
-  inputGainDb = Number.isFinite(message.inputGainDb) ? Number(message.inputGainDb) : activeSession.inputGainDb;
+  activeProfile = getProfile(message.profile?.id ?? message.session.presetId);
+  inputGainDb = clampNumber(message.inputGainDb, -24, 24, activeSession.inputGainDb);
   lastFrame = null;
   frameCount = 0;
   eventCount = 0;
   lastSequence = -1;
+  storageIncomplete = false;
   pendingFrames.clear();
   workletNode?.port.postMessage({ type: "new-session", options: {
     sessionId: activeSession.id,
@@ -849,36 +963,47 @@ async function beginNewSession(message) {
     vuReferenceDbfs: activeProfile.vuReferenceDbfs
   } });
   await putSession(recordFor(activeSession));
+  await enforceSessionRetention();
 }
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+function isServiceWorkerSender(sender) {
+  if (sender.id !== chrome.runtime.id || sender.tab) return false;
+  const backgroundUrl = chrome.runtime.getURL("dist/background.js");
+  return !sender.url || sender.url === backgroundUrl;
+}
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.target !== "offscreen") return false;
+  if (!isServiceWorkerSender(sender)) {
+    sendResponse({ ok: false, error: "Unauthorized offscreen command." });
+    return false;
+  }
   const run = async () => {
     if (message.type === "offscreen:start") {
       await startCapture(message);
       return { ok: true };
     }
     if (message.type === "offscreen:stop") {
-      await stopCapture();
-      return { ok: true };
+      const result = await stopCapture();
+      return { ok: true, ...result };
     }
     if (message.type === "offscreen:new-session") {
       await beginNewSession(message);
       return { ok: true };
     }
     if (message.type === "offscreen:configure") {
-      if (Number.isFinite(message.options?.inputGainDb)) inputGainDb = message.options.inputGainDb;
-      if (Number.isFinite(message.options?.monitorGain) && monitorNode) {
-        monitorNode.gain.setTargetAtTime(message.options.monitorGain, audioContext?.currentTime ?? 0, 0.02);
-        if (activeSession) activeSession.monitorGain = message.options.monitorGain;
+      const safe = sanitizeCaptureOptions(message.options, { presetId: activeProfile.id, inputGainDb, monitorGain: activeSession?.monitorGain ?? 1, language, themeId, continuousMode, linearViewport, radarSeconds, uiMode: visualizationEnabled ? "expert" : "simple" });
+      if (safe.inputGainDb !== void 0) inputGainDb = safe.inputGainDb;
+      if (safe.monitorGain !== void 0 && monitorNode) {
+        monitorNode.gain.setTargetAtTime(safe.monitorGain, audioContext?.currentTime ?? 0, 0.02);
+        if (activeSession) activeSession.monitorGain = safe.monitorGain;
       }
-      if (message.options?.themeId) themeId = message.options.themeId;
-      if (message.options?.language) language = message.options.language;
-      if (message.options?.continuousMode) continuousMode = message.options.continuousMode;
-      if (message.options?.linearViewport) linearViewport = message.options.linearViewport;
-      if (message.options?.radarSeconds) radarSeconds = message.options.radarSeconds;
-      if (message.options?.uiMode) visualizationEnabled = message.options.uiMode !== "simple";
-      if (message.profile) activeProfile = message.profile;
-      workletNode?.port.postMessage({ type: "configure", options: message.options ?? {} });
+      if (safe.themeId) themeId = safe.themeId;
+      if (safe.language) language = safe.language;
+      if (safe.continuousMode) continuousMode = safe.continuousMode;
+      if (safe.linearViewport) linearViewport = safe.linearViewport;
+      if (safe.radarSeconds) radarSeconds = safe.radarSeconds;
+      if (safe.uiMode) visualizationEnabled = safe.uiMode !== "simple";
+      if (message.profile) activeProfile = getProfile(message.profile.id);
+      workletNode?.port.postMessage({ type: "configure", options: safe });
       return { ok: true };
     }
     if (message.type === "offscreen:playback") {
@@ -898,10 +1023,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
     if (message.type === "offscreen:event") return { ok: true, event: await addEvent(message.event) };
     if (message.type === "offscreen:get-state") return { ok: true, frame: lastFrame, session: activeSession, audioState: audioContext?.state ?? "closed" };
-    if (message.type === "offscreen:load-session") return { ok: true, ...await loadSession(message.sessionId ?? activeSession?.id ?? "") };
-    if (message.type === "offscreen:list-sessions") return { ok: true, sessions: await listSessions(message.limit ?? 100) };
+    if (message.type === "offscreen:load-session") {
+      const sessionId = sanitizeSessionId(message.sessionId ?? activeSession?.id);
+      return { ok: true, ...await loadSession(sessionId ?? "") };
+    }
+    if (message.type === "offscreen:list-sessions") return { ok: true, sessions: await listSessions(clampNumber(message.limit, 1, 100, 100)) };
     if (message.type === "offscreen:delete-session") {
-      await deleteSession(message.sessionId);
+      const sessionId = sanitizeSessionId(message.sessionId);
+      if (!sessionId) throw new Error("Invalid session ID.");
+      await deleteSession(sessionId);
       return { ok: true };
     }
     return { ok: false, error: "Unknown offscreen message." };

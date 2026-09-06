@@ -112,11 +112,21 @@ test("live visualization bypasses full component rerenders and reuses FFT buffer
   assert.doesNotMatch(component, /setVisualization/);
   assert.match(component, /visualizationListeners\.current/);
   assert.match(component, /slice\(-1200\)/);
+  assert.match(component, /slice\(-MAX_RENDER_ARCHIVE_FRAMES\)/);
   assert.match(component, /viewport\.timeSpan>120\?archiveFrames:frames/);
   assert.match(offscreen, /getFloatFrequencyData\(frequency\)/);
   assert.doesNotMatch(offscreen, /function hannSpectrum/);
   assert.match(canvas, /rasterContext\.putImageData\(image,0,0\)/);
   assert.doesNotMatch(canvas, /rasterContext\.fillRect\(bin,row,1,1\)/);
+});
+
+test("the page cannot inspect or synthesize privileged shadow controls", async () => {
+  const component = await readFile(new URL("../src/v3/content/index.tsx", import.meta.url), "utf8");
+  assert.match(component, /attachShadow\(\{ mode: "closed" \}\)/);
+  assert.match(component, /if \(!event\.isTrusted\)/);
+  assert.doesNotMatch(component, /attachShadow\(\{ mode: "open" \}\)/);
+  assert.doesNotMatch(component, /localStorage\.(?:getItem|setItem)/);
+  assert.match(component, /v4ConsoleRect/);
 });
 
 test("simple and expert modes share metering while simple mode suspends visualization", async () => {
@@ -136,5 +146,5 @@ test("simple and expert modes share metering while simple mode suspends visualiz
   assert.match(component, /result\.deltaLu/);
   assert.match(background, /v4UiMode/);
   assert.match(offscreen, /if \(!visualizationEnabled\) return/);
-  assert.match(offscreen, /message\.options\.uiMode !== "simple"/);
+  assert.match(offscreen, /safe\.uiMode !== "simple"/);
 });

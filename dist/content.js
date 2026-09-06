@@ -1504,7 +1504,7 @@
     const profile = session.profile;
     const metric = (label, value, unit) => `<div class="metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value || "--.-")}</strong><small>${escapeHtml(unit)}</small></div>`;
     const fontFace = fontDataUrl ? `@font-face{font-family:"Pretendard Variable";src:url("${escapeHtml(fontDataUrl)}") format("woff2");font-style:normal;font-weight:45 920;font-display:swap}` : "";
-    return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="youtube-loudness-schema" content="2"><title>${escapeHtml(text.report)} - ${escapeHtml(session.title)}</title><style>
+    return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width"><meta name="youtube-loudness-schema" content="2"><title>${escapeHtml(text.report)} - ${escapeHtml(session.title)}</title><style>
     ${fontFace}:root{color-scheme:dark;font-family:"Pretendard Variable",Pretendard,sans-serif;background:${c3.background};color:${c3.text}}body{margin:0;padding:32px;background:${c3.background}}main{max-width:1120px;margin:auto}header{border-bottom:1px solid ${c3.border};padding-bottom:20px}h1{font-size:24px;margin:0 0 8px}p,small,span{color:${c3.textMuted}}a{color:${c3.text};text-decoration:none}a:hover,a:focus{text-decoration:underline;color:${c3.shortTerm}}.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:${c3.border};margin:28px 0}.metric{background:${c3.surface};padding:16px}.metric span,.metric small{display:block;font-size:11px;text-transform:uppercase}.metric strong{display:block;color:${c3.integrated};font-size:30px;margin:8px 0}.charts{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:16px}.charts svg{width:100%;height:100%;border:1px solid ${c3.border}}table{width:100%;border-collapse:collapse;margin-top:28px}th,td{text-align:left;border-bottom:1px solid ${c3.grid};padding:10px;font-size:12px}th{color:${c3.textMuted}}.adjusted{color:${c3.warning};font-weight:700}footer{display:flex;justify-content:space-between;gap:16px;margin-top:28px;padding-top:14px;border-top:1px solid ${c3.border};font-size:11px}@media(max-width:800px){.grid{grid-template-columns:repeat(2,1fr)}.charts{grid-template-columns:1fr}footer{display:block}}
   </style></head><body><main><header><h1>${escapeHtml(session.title)}</h1><p>${escapeHtml(PRODUCT_NAME)} \xB7 ${escapeHtml(PRODUCT_VERSION_LABEL)} \xB7 ${escapeHtml(profile.name)} \xB7 ${new Date(session.startedAt).toLocaleString(language)} \xB7 decoded YouTube tab PCM \xB7 schema v2</p>${session.inputGainDb !== 0 ? `<p class="adjusted">ADJUSTED \xB7 Analysis Trim ${session.inputGainDb > 0 ? "+" : ""}${session.inputGainDb.toFixed(1)} dB</p>` : ""}</header><section class="grid">
     ${metric(text.integrated, fixed(summary?.loudness.integrated), profile.unit)}${metric(text.program, fixed(summary?.loudness.programIntegrated), profile.unit)}${metric(text.short, fixed(summary?.loudness.shortTerm), "LUFS")}${metric(text.lra, fixed(summary?.loudness.range), "LU")}${metric(text.peak, fixed(summary?.peaks.maxTruePeakDb), "dBTP")}${metric("PLR", fixed(summary?.dynamics.plr), "dB")}
@@ -1555,6 +1555,13 @@
       return null;
     }
   }
+
+  // src/v3/limits.ts
+  var MAX_SESSION_SECONDS = 8 * 60 * 60;
+  var MAX_SESSION_FRAMES = MAX_SESSION_SECONDS;
+  var MAX_STORED_SESSIONS = 200;
+  var MAX_RENDER_ARCHIVE_FRAMES = MAX_SESSION_FRAMES;
+  var MAX_SESSION_LIST_LIMIT = MAX_STORED_SESSIONS + 1;
 
   // src/v3/content/canvas.ts
   function context(canvas) {
@@ -2019,17 +2026,22 @@
   // src/v3/content/index.tsx
   var rootId = "youtube-loudness-console-v4";
   document.getElementById("youtube-loudness-console-v3")?.remove();
-  var host = document.getElementById(rootId);
-  if (!host) {
-    host = document.createElement("div");
-    host.id = rootId;
-    document.documentElement.append(host);
-  }
+  document.getElementById(rootId)?.remove();
+  var host = document.createElement("div");
+  host.id = rootId;
+  document.documentElement.append(host);
   var ownerToken = crypto.randomUUID();
   host.dataset.ownerToken = ownerToken;
   var ownedHost = host;
-  var shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
-  shadow.replaceChildren();
+  var shadow = host.attachShadow({ mode: "closed" });
+  for (const type of ["click", "input", "change", "submit", "keydown", "pointerdown"]) {
+    shadow.addEventListener(type, (event) => {
+      if (!event.isTrusted) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  }
   var retireCallback = null;
   var retired = false;
   function retireExtensionContext() {
@@ -2556,6 +2568,13 @@
         }
         if (message?.type === "capture:stopped") {
           setSession(null);
+          setFrame(null);
+          setFrames([]);
+          setArchiveFrames([]);
+          setEvents([]);
+          visualizationRef.current = null;
+          lastMeterSequence.current = -1;
+          lastVisualSequence.current = -1;
           setNotice(ui.stopped);
         }
         if (message?.type === "session:split") {
@@ -2582,7 +2601,7 @@
             const second = Math.floor(message.frame.elapsed);
             const last = current.at(-1);
             if (last && Math.floor(last.elapsed) === second) return current;
-            return [...current, message.frame];
+            return [...current, message.frame].slice(-MAX_RENDER_ARCHIVE_FRAMES);
           });
         }
         if (message?.type === "visualization:frame") {
@@ -2625,6 +2644,26 @@
         }
       };
     }, [language, session?.captureEpoch]);
+    h2(() => {
+      if (!session) return;
+      let port = null;
+      let heartbeat = null;
+      try {
+        port = chrome.runtime.connect({ name: "measurement-owner" });
+        const announce = () => port?.postMessage({ type: "heartbeat", captureEpoch: session.captureEpoch });
+        port.postMessage({ type: "bind", captureEpoch: session.captureEpoch });
+        heartbeat = window.setInterval(announce, 2e4);
+      } catch {
+        retireExtensionContext();
+      }
+      return () => {
+        if (heartbeat !== null) window.clearInterval(heartbeat);
+        try {
+          port?.disconnect();
+        } catch {
+        }
+      };
+    }, [session?.captureEpoch]);
     h2(() => {
       if (!session) return;
       const send = () => {
@@ -2680,25 +2719,32 @@
       doc.body.style.background = theme.colors.background;
     }, [frame, profileId, themeId]);
     h2(() => {
-      const stored = localStorage.getItem("yt-loudness-console-rect");
-      if (stored && panelRef.current) {
-        try {
-          const rect = JSON.parse(stored);
-          panelRef.current.style.setProperty("--x", `${Math.max(8, Math.min(innerWidth - 200, rect.x))}px`);
-          panelRef.current.style.setProperty("--y", `${Math.max(8, Math.min(innerHeight - 100, rect.y))}px`);
-          panelRef.current.style.width = `${Math.min(innerWidth - 16, rect.width)}px`;
-          panelRef.current.style.height = `${Math.min(innerHeight - 16, rect.height)}px`;
-        } catch {
-        }
-      }
-      const observer = new ResizeObserver(() => saveRect());
+      let saveTimer = null;
+      void localStorageGet(["v4ConsoleRect"]).then((stored) => {
+        const value = stored.v4ConsoleRect;
+        if (!value || typeof value !== "object" || !panelRef.current) return;
+        const rect = value;
+        const x2 = Number(rect.x), y3 = Number(rect.y), width = Number(rect.width), height = Number(rect.height);
+        if (![x2, y3, width, height].every(Number.isFinite)) return;
+        panelRef.current.style.setProperty("--x", `${Math.max(8, Math.min(innerWidth - 200, x2))}px`);
+        panelRef.current.style.setProperty("--y", `${Math.max(8, Math.min(innerHeight - 100, y3))}px`);
+        panelRef.current.style.width = `${Math.max(720, Math.min(innerWidth - 16, width))}px`;
+        panelRef.current.style.height = `${Math.max(520, Math.min(innerHeight - 16, height))}px`;
+      });
+      const observer = new ResizeObserver(() => {
+        if (saveTimer !== null) window.clearTimeout(saveTimer);
+        saveTimer = window.setTimeout(() => saveRect(), 250);
+      });
       if (panelRef.current) observer.observe(panelRef.current);
-      return () => observer.disconnect();
+      return () => {
+        observer.disconnect();
+        if (saveTimer !== null) window.clearTimeout(saveTimer);
+      };
     }, []);
     const saveRect = () => {
       if (pageModeRef.current) return;
       const rect = panelRef.current?.getBoundingClientRect();
-      if (rect) localStorage.setItem("yt-loudness-console-rect", JSON.stringify({ x: rect.x, y: rect.y, width: rect.width, height: rect.height }));
+      if (rect) void localStorageSet({ v4ConsoleRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } });
     };
     const pointerDown = (event) => {
       if (pageModeRef.current || event.target.closest("button,select,input")) return;

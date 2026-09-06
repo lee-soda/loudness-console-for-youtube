@@ -127,3 +127,5 @@ ATSC 장편 Dialogue Loudness는 사용자가 Dialogue Anchor 구간을 명시�
   용도로만 사용합니다. V1.0 beta는 공인 방송 적합성 인증 장비가 아닙니다.
 - 포함된 오픈소스 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에서
   확인할 수 있습니다.
+- 로컬 데이터 처리 방식은 [PRIVACY.md](PRIVACY.md), 비공개 취약점 제보 방법은
+  [SECURITY.md](SECURITY.md)에서 확인할 수 있습니다.
