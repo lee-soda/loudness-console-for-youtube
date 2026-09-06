@@ -1,0 +1,6 @@
+{
+  "extensionName": { "message": "YouTube向けラウドネスコンソール" },
+  "extensionShortName": { "message": "ラウドネス" },
+  "extensionDescription": { "message": "YouTube再生音声のLUFS、LKFS、VU、トゥルーピーク、スペクトラム、ステレオイメージを独立してリアルタイム解析します。" },
+  "actionTitle": { "message": "現在のYouTubeタブを測定" }
+}

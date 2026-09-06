@@ -1,0 +1,6 @@
+{
+  "extensionName": { "message": "Loudness Console for YouTube" },
+  "extensionShortName": { "message": "Loudness" },
+  "extensionDescription": { "message": "Independent real-time LUFS, LKFS, VU, True Peak, spectrum and stereo analysis for YouTube playback." },
+  "actionTitle": { "message": "Measure this YouTube tab" }
+}

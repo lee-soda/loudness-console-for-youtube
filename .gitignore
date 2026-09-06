@@ -1,0 +1,13 @@
+node_modules/
+release/
+AGENTS.md
+# Superseded JavaScript prototypes; the maintained implementation is src/v3.
+src/background/
+src/dashboard/
+src/offscreen/
+src/popup/
+src/shared/
+src/worklets/
+*.log
+.DS_Store
+Thumbs.db
