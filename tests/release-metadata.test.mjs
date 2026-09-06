@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 test("V1.0 beta release metadata and attribution stay aligned", async () => {
-  const [manifestText, packageText, readme, license, notices, component, consoleStyles, studio, studioStyles, reports] = await Promise.all([
+  const [manifestText, packageText, readme, license, notices, component, consoleStyles, studio, studioStyles, reports, privacyEn, privacyKo, privacyJa] = await Promise.all([
     readFile(new URL("../manifest.json", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
     readFile(new URL("../README.md", import.meta.url), "utf8"),
@@ -13,7 +13,10 @@ test("V1.0 beta release metadata and attribution stay aligned", async () => {
     readFile(new URL("../src/v3/content/styles.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/v3/studio.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/v3/studio.css", import.meta.url), "utf8"),
-    readFile(new URL("../src/v3/reports.ts", import.meta.url), "utf8")
+    readFile(new URL("../src/v3/reports.ts", import.meta.url), "utf8"),
+    readFile(new URL("../PRIVACY_en.md", import.meta.url), "utf8"),
+    readFile(new URL("../PRIVACY.md", import.meta.url), "utf8"),
+    readFile(new URL("../PRIVACY_ja.md", import.meta.url), "utf8")
   ]);
   const manifest = JSON.parse(manifestText); const packageJson = JSON.parse(packageText);
 
@@ -33,5 +36,12 @@ test("V1.0 beta release metadata and attribution stay aligned", async () => {
   for (const surface of [component, consoleStyles, studioStyles, reports]) {
     assert.match(surface, /Pretendard Variable/);
     assert.doesNotMatch(surface, /Arial|system-ui/);
+  }
+  for (const privacy of [privacyEn, privacyKo, privacyJa]) {
+    assert.match(privacy, /Chrome Web Store User Data Policy|Chrome 웹 스토어 사용자 데이터 정책|Chromeウェブストアのユーザーデータポリシー/);
+    assert.match(privacy, /Limited Use|제한적 사용|限定利用/);
+    assert.match(privacy, /URL/);
+    assert.match(privacy, /pause|일시정지|一時停止/);
+    assert.match(privacy, /does not transmit|전송하지 않습니다|送信しません/);
   }
 });
