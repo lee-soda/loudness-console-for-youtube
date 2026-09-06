@@ -63,10 +63,6 @@ npm.cmd run build
 タブで測定を開始すると、現在のセッションを確定し、元の音量とミュート状態を
 復元してから、新しいタブへキャプチャを切り替えます。
 
-推奨手動テスト動画:
-
-`https://www.youtube.com/watch?v=-rvoeSBd1u8&t=8220s`
-
 ## 開発コマンド
 
 ```powershell
