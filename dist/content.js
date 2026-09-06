@@ -2514,13 +2514,15 @@
       return () => visualizationListeners.current.delete(listener);
     }, []);
     h2(() => {
-      localStorageGet(["v4Language", "v4ThemeId", "v4ContinuousMode", "v4LinearViewport", "v4RadarSeconds", "v4SpectrogramFloor", "v4SpectrogramCeiling", "v4UiMode", "v3Language"]).then((stored) => {
+      localStorageGet(["v4Language", "v4ThemeId", "v4ContinuousMode", "v4LinearViewport", "v4RadarSeconds", "v4SpectrogramFloor", "v4SpectrogramCeiling", "v4SpectrogramSeconds", "v4AnalysisView", "v4UiMode", "v3Language"]).then((stored) => {
         setLanguage(["ko", "en", "ja"].includes(stored.v4Language) ? stored.v4Language : stored.v3Language === "en" ? "en" : "ko");
         setThemeId(getTheme(stored.v4ThemeId).id);
         setContinuousMode(stored.v4ContinuousMode === "radar" ? "radar" : "linear");
         setUiMode(stored.v4UiMode === "simple" ? "simple" : "expert");
+        if (["rta", "spectrogram", "scope", "stereo"].includes(stored.v4AnalysisView)) setView(stored.v4AnalysisView);
         if (stored.v4LinearViewport) setViewport(stored.v4LinearViewport);
         if ([60, 300, 600, 1800].includes(stored.v4RadarSeconds)) setRadarSeconds(stored.v4RadarSeconds);
+        if ([15, 30, 120].includes(stored.v4SpectrogramSeconds)) setSpectrogramSeconds(stored.v4SpectrogramSeconds);
         if (Number.isFinite(stored.v4SpectrogramFloor)) setSpectrogramFloor(clamp2(stored.v4SpectrogramFloor, -120, -60));
         if (Number.isFinite(stored.v4SpectrogramCeiling)) setSpectrogramCeiling(clamp2(stored.v4SpectrogramCeiling, -40, 0));
       });
@@ -2703,8 +2705,8 @@
       return () => clearTimeout(timer);
     }, [session?.id, themeId, language, continuousMode, viewport, radarSeconds, uiMode]);
     h2(() => {
-      void localStorageSet({ v4SpectrogramFloor: spectrogramFloor, v4SpectrogramCeiling: spectrogramCeiling });
-    }, [spectrogramFloor, spectrogramCeiling]);
+      void localStorageSet({ v4AnalysisView: view, v4SpectrogramSeconds: spectrogramSeconds, v4SpectrogramFloor: spectrogramFloor, v4SpectrogramCeiling: spectrogramCeiling });
+    }, [view, spectrogramSeconds, spectrogramFloor, spectrogramCeiling]);
     h2(() => {
       const doc = pipRef.current?.document;
       if (!doc) return;

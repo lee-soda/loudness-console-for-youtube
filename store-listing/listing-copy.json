@@ -1,0 +1,17 @@
+{
+  "en": {
+    "name": "Loudness Console for YouTube",
+    "summary": "Real-time LUFS, LKFS, True Peak, VU, RMS, spectrum, and stereo analysis for YouTube playback.",
+    "copyFile": "copy/en.md"
+  },
+  "ko": {
+    "name": "YouTube용 라우드니스 콘솔",
+    "summary": "YouTube 재생 오디오의 LUFS, LKFS, 트루 피크, VU, RMS, 스펙트럼과 스테레오를 실시간 분석합니다.",
+    "copyFile": "copy/ko.md"
+  },
+  "ja": {
+    "name": "YouTube向けラウドネスコンソール",
+    "summary": "YouTube再生音声のLUFS、LKFS、トゥルーピーク、VU、RMS、スペクトラム、ステレオをリアルタイム解析します。",
+    "copyFile": "copy/ja.md"
+  }
+}

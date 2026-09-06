@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test tests/*.test.mjs",
     "release": "node scripts/build.mjs --release && node scripts/package-release.mjs",
+    "store:screenshots": "node scripts/generate-store-screenshots.mjs",
     "lint:manifest": "node scripts/validate-manifest.mjs",
     "smoke:chrome": "node scripts/smoke-extension.mjs"
   },

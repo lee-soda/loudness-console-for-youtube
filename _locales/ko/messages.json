@@ -1,6 +1,6 @@
 {
   "extensionName": { "message": "YouTube용 라우드니스 콘솔" },
   "extensionShortName": { "message": "라우드니스" },
-  "extensionDescription": { "message": "YouTube 재생 음원의 LUFS, LKFS, VU, 트루 피크, 스펙트럼과 스테레오 이미지를 독립적으로 실시간 분석합니다." },
+  "extensionDescription": { "message": "YouTube 재생 오디오의 LUFS, LKFS, 트루 피크, VU, RMS, 스펙트럼과 스테레오를 실시간 분석합니다." },
   "actionTitle": { "message": "현재 YouTube 탭 측정" }
 }
