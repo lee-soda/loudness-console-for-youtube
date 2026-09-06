@@ -4,7 +4,7 @@ import { ExternalLink, Languages, Play, Radio, Trash2 } from "lucide-preact";
 import { strings } from "./i18n";
 import { getProfile } from "./presets";
 import { DEFAULT_THEME_ID, getTheme, THEMES, themeVariables } from "./themes";
-import { COPYRIGHT_NOTICE, INDEPENDENCE_NOTICE, PRODUCT_NAME, PRODUCT_VERSION_LABEL } from "./branding";
+import { COPYRIGHT_NOTICE, INDEPENDENCE_NOTICE, PRODUCT_NAME, PRODUCT_VERSION_LABEL, REPOSITORY_URL } from "./branding";
 import type { Language, MeasurementFrame, QCEvent, SessionRecord, ThemeId } from "./types";
 
 interface LoadedSession { session: SessionRecord; frames: MeasurementFrame[]; events: QCEvent[] }
@@ -40,7 +40,7 @@ function App() {
     <main class="studio-main"><section class="launch"><h1>{text.sourceTitle}</h1><p>{text.sourceDescription}</p><div class="url-row"><input id="youtubeUrl" value={url} onInput={(event)=>setUrl(event.currentTarget.value)} onKeyDown={(event)=>{if(event.key==="Enter")openUrl();}} aria-label="YouTube URL"/><button id="openUrl" class="button" onClick={openUrl}><ExternalLink size={17}/>{text.openUrl}</button></div><div class="actions"><button id="usePlaying" class="button secondary" onClick={usePlaying}><Play size={17}/>{text.usePlaying}</button></div><div id="message" class="notice">{message}</div></section>
       <section class="review"><div class="section-title"><h2>{text.compare}</h2><span>{selected.length} / 4</span></div><CompareChart sessions={comparisons} colors={comparisonColors} empty={text.noSelection} label={text.comparisonChartLabel} axisLabel={text.normalizedElapsedTime}/>{comparisons.length>0&&<div class="comparison-table"><div class="comparison-head"><span>{text.profile}</span><span>{text.duration}</span><span>{text.integrated}</span><span>LRA</span><span>MAX TP</span><span>QC</span></div>{comparisons.map((item,index)=><div class="comparison-row"><strong><i style={{background:comparisonColors[index]}}/>{item.session.title}</strong><span>{formatDuration(duration(item))}</span><span>{fixed(item.session.summary?.loudness.integrated)}</span><span>{fixed(item.session.summary?.loudness.range)}</span><span>{fixed(item.session.summary?.peaks.maxTruePeakDb)}</span><span>{item.events.length}{item.session.storageIncomplete?` · ${text.incompleteShort}`:""}</span></div>)}</div>}</section>
       <section class="sessions"><h2><Radio size={14}/>{text.recent}</h2>{sessions.length===0?<div class="session-empty">{text.empty}</div>:sessions.map((session)=><div class={`session-row ${selected.includes(session.id)?"selected":""}`} key={session.id}><input type="checkbox" checked={selected.includes(session.id)} onChange={()=>toggleSelected(session.id)} aria-label={text.compare}/><button class="session-select" onClick={()=>toggleSelected(session.id)}><strong>{session.title}</strong><span>{new Date(session.startedAt).toLocaleString(language)} · {getProfile(session.presetId).shortName}{session.storageIncomplete?` · ${text.storageIncomplete}`:""}</span></button><button class="delete-button" title={text.remove} onClick={()=>remove(session.id)}><Trash2 size={16}/></button></div>)}</section>
-    </main><footer class="studio-footer"><span>{COPYRIGHT_NOTICE}</span><span>{INDEPENDENCE_NOTICE}</span></footer>
+    </main><footer class="studio-footer"><a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer">{COPYRIGHT_NOTICE}</a><span>{INDEPENDENCE_NOTICE}</span></footer>
   </div>;
 }
 

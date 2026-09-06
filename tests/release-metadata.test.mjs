@@ -23,5 +23,7 @@ test("V1.0 beta release metadata and attribution stay aligned", async () => {
   assert.match(license, /Copyright \(c\) 2026 Lee Soda/);
   assert.match(notices, /Pretendard/);
   assert.match(component, /COPYRIGHT_NOTICE/);
+  assert.match(component, /href=\{REPOSITORY_URL\}/);
   assert.match(studio, /COPYRIGHT_NOTICE/);
+  assert.match(studio, /href=\{REPOSITORY_URL\}/);
 });

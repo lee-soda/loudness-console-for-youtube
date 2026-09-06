@@ -31,6 +31,8 @@ test("local reports contain charts and no remote executable code", () => {
   assert.match(html, /Loudness radar/);
   assert.match(html, /schema v2/);
   assert.match(html, /&lt;Test&gt;/);
-  assert.doesNotMatch(html, /<script|https:\/\//);
+  assert.doesNotMatch(html, /<script/i);
+  assert.doesNotMatch(html, /<(?:link|img|audio|video|iframe)[^>]+(?:src|href)=["']https:\/\//i);
+  assert.match(html, /<a href="https:\/\/github\.com\/lee-soda\/loudness-console-for-youtube"/);
   assert.match(sessionCsv([frame]), /program_integrated_lufs/);
 });

@@ -1271,6 +1271,7 @@
   var PRODUCT_NAME = "Loudness Console for YouTube";
   var PRODUCT_VERSION_LABEL = "V1.0 beta";
   var COPYRIGHT_NOTICE = "\xA9 2026 Lee Soda";
+  var REPOSITORY_URL = "https://github.com/lee-soda/loudness-console-for-youtube";
   var INDEPENDENCE_NOTICE = "Independent project. Not affiliated with or endorsed by YouTube or Google.";
 
   // node_modules/preact/jsx-runtime/dist/jsxRuntime.module.js
@@ -1496,7 +1497,7 @@
         ] })
       ] }),
       /* @__PURE__ */ u3("footer", { class: "studio-footer", children: [
-        /* @__PURE__ */ u3("span", { children: COPYRIGHT_NOTICE }),
+        /* @__PURE__ */ u3("a", { href: REPOSITORY_URL, target: "_blank", rel: "noopener noreferrer", children: COPYRIGHT_NOTICE }),
         /* @__PURE__ */ u3("span", { children: INDEPENDENCE_NOTICE })
       ] })
     ] });
