@@ -24,7 +24,7 @@ function CompareChart({ sessions, colors, empty, label, axisLabel }: { sessions:
 }
 
 function App() {
-  const [url,setUrl]=useState("https://www.youtube.com/watch?v=-rvoeSBd1u8&t=8220s");const [message,setMessage]=useState("");const [sessions,setSessions]=useState<SessionRecord[]>([]);
+  const [url,setUrl]=useState("");const [message,setMessage]=useState("");const [sessions,setSessions]=useState<SessionRecord[]>([]);
   const [selected,setSelected]=useState<string[]>([]);const [loaded,setLoaded]=useState<Record<string,LoadedSession>>({});const [language,setLanguage]=useState<Language>("ko");const [themeId,setThemeId]=useState<ThemeId>(DEFAULT_THEME_ID);
   const theme=getTheme(themeId);const text=strings(language);const refresh=async()=>{const response=await runtimeMessage({type:"session:list",limit:100});setSessions(response?.sessions??[]);};
   useEffect(()=>{void refresh();localStorageGet(["v4Language","v4ThemeId","v3Language"]).then((stored)=>{setLanguage(["ko","en","ja"].includes(stored.v4Language)?stored.v4Language:stored.v3Language==="en"?"en":"ko");setThemeId(getTheme(stored.v4ThemeId).id);});},[]);

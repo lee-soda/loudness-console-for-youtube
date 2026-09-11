@@ -1339,7 +1339,7 @@
     ] });
   }
   function App() {
-    const [url, setUrl] = d2("https://www.youtube.com/watch?v=-rvoeSBd1u8&t=8220s");
+    const [url, setUrl] = d2("");
     const [message, setMessage] = d2("");
     const [sessions, setSessions] = d2([]);
     const [selected, setSelected] = d2([]);
