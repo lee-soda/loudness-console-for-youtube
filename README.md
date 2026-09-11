@@ -1,6 +1,6 @@
 # Loudness Console for YouTube
 
-**V1.0 beta** · Copyright © 2026 Lee Soda
+**V1.0.1 beta** · Copyright © 2026 Lee Soda
 
 [English](README.md) | [한국어](README_ko.md) | [日本語](README_ja.md)
 
@@ -10,7 +10,7 @@ YouTube player. Audio data never leaves the browser.
 
 ## Project Status and AI Disclosure
 
-This repository contains the V1.0 beta release. It was developed with the
+This repository contains the V1.0.1 beta release. It was developed with the
 assistance of AI coding tools. Lee Soda directs the product, reviews changes,
 tests releases, and remains responsible for the published project.
 
@@ -124,7 +124,7 @@ loudness target.
 - YouTube is a trademark of Google LLC. This independent project is not
   affiliated with, sponsored by, or endorsed by YouTube or Google.
 - Standards and platform names are used only to identify compatibility,
-  measurement methods, and reference targets. V1.0 beta is not a certified
+  measurement methods, and reference targets. V1.0.1 beta is not a certified
   broadcast compliance instrument.
 - Bundled open-source notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - See [PRIVACY_en.md](PRIVACY_en.md) for local data handling and

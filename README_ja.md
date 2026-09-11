@@ -1,6 +1,6 @@
 # YouTube向けラウドネスコンソール
 
-**V1.0 beta** · Copyright © 2026 Lee Soda
+**V1.0.1 beta** · Copyright © 2026 Lee Soda
 
 [English](README.md) | [한국어](README_ko.md) | [日本語](README_ja.md)
 
@@ -10,7 +10,7 @@ YouTube タブでデコードされたオーディオを測定し、YouTube プ�
 
 ## プロジェクト状態とAI利用の開示
 
-このリポジトリは V1.0 beta リリースです。開発にはAIコーディングツールの
+このリポジトリは V1.0.1 beta リリースです。開発にはAIコーディングツールの
 支援を使用しました。Lee Soda が製品方針を決定し、変更のレビュー、テスト、
 公開リリースに責任を持ちます。
 
@@ -127,7 +127,7 @@ ATSC 長編 Dialogue Loudness は、ユーザーが Dialogue Anchor 区間を明
 - YouTube は Google LLC の商標です。本プロジェクトは YouTube または Google
   と提携せず、後援・承認を受けていない独立プロジェクトです。
 - 規格名とプラットフォーム名は、互換対象、測定方式、参考ターゲットを識別する
-  目的でのみ使用します。V1.0 beta は公認放送適合性認証機器ではありません。
+  目的でのみ使用します。V1.0.1 beta は公認放送適合性認証機器ではありません。
 - 同梱するオープンソースの表示は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
   で確認できます。
 - ローカルデータの取扱いは [PRIVACY_ja.md](PRIVACY_ja.md)、非公開の脆弱性報告方法は

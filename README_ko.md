@@ -1,6 +1,6 @@
 # YouTube용 라우드니스 콘솔
 
-**V1.0 beta** · Copyright © 2026 Lee Soda
+**V1.0.1 beta** · Copyright © 2026 Lee Soda
 
 [English](README.md) | [한국어](README_ko.md) | [日本語](README_ja.md)
 
@@ -10,7 +10,7 @@ YouTube 탭에서 디코딩된 오디오를 측정하고 YouTube 플레이어 �
 
 ## 프로젝트 상태 및 AI 사용 고지
 
-이 저장소는 V1.0 beta 릴리스입니다. 개발 과정에서 AI 코딩 도구의 도움을
+이 저장소는 V1.0.1 beta 릴리스입니다. 개발 과정에서 AI 코딩 도구의 도움을
 받았습니다. Lee Soda가 제품 방향을 결정하고 변경 사항 검토, 테스트 및 공개
 릴리스에 대한 책임을 맡습니다.
 
@@ -120,7 +120,7 @@ ATSC 장편 Dialogue Loudness는 사용자가 Dialogue Anchor 구간을 명시�
 - YouTube는 Google LLC의 상표입니다. 이 프로젝트는 YouTube 또는 Google과
   제휴하거나 후원·보증받지 않은 독립 프로젝트입니다.
 - 표준 및 플랫폼 명칭은 호환 대상, 측정 방식과 참고 목표를 식별하기 위한
-  용도로만 사용합니다. V1.0 beta는 공인 방송 적합성 인증 장비가 아닙니다.
+  용도로만 사용합니다. V1.0.1 beta는 공인 방송 적합성 인증 장비가 아닙니다.
 - 포함된 오픈소스 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에서
   확인할 수 있습니다.
 - 로컬 데이터 처리 방식은 [PRIVACY.md](PRIVACY.md), 비공개 취약점 제보 방법은

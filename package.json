@@ -1,6 +1,6 @@
 {
   "name": "loudness-console-for-youtube",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.1-beta.1",
   "private": true,
   "type": "module",
   "description": "Independent Manifest V3 loudness console for decoded YouTube tab audio.",

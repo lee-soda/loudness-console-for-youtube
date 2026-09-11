@@ -145,7 +145,7 @@ function getTheme(id) {
 
 // src/v3/branding.ts
 var PRODUCT_NAME = "Loudness Console for YouTube";
-var PRODUCT_VERSION_LABEL = "V1.0 beta";
+var PRODUCT_VERSION_LABEL = "V1.0.1 beta";
 var COPYRIGHT_NOTICE = "\xA9 2026 Lee Soda";
 var REPOSITORY_URL = "https://github.com/lee-soda/loudness-console-for-youtube";
 var INDEPENDENCE_NOTICE = "Independent project. Not affiliated with or endorsed by YouTube or Google.";

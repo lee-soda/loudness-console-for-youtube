@@ -5,8 +5,8 @@ const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.me
 
 assert.equal(manifest.manifest_version, 3);
 assert.equal(typeof manifest.name, "string");
-assert.equal(manifest.version, "1.0.0");
-assert.equal(manifest.version_name, "V1.0 beta");
+assert.equal(manifest.version, "1.0.1");
+assert.equal(manifest.version_name, "V1.0.1 beta");
 assert.equal(manifest.default_locale, "en");
 assert.ok(manifest.permissions.includes("tabCapture"));
 assert.ok(manifest.permissions.includes("offscreen"));

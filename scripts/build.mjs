@@ -52,7 +52,7 @@ await copyAssets();
 if (watch) {
   const contexts = await Promise.all(entries.map((options) => context({ ...common, ...options })));
   await Promise.all(contexts.map((item) => item.watch()));
-  console.log("Watching V1.0 beta extension sources...");
+  console.log("Watching V1.0.1 beta extension sources...");
 } else {
   await Promise.all(entries.map((options) => build({ ...common, ...options })));
   if (release) {
