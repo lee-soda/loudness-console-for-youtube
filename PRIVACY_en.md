@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: September 6, 2026
+Last updated December 13, 2026
 
 ## Scope and single purpose
 
@@ -33,6 +33,8 @@ Numeric history is limited to 8 hours and 10,000 QC events per session, with at 
 
 Local data remains in the user's Chrome profile until the user deletes a session in Studio, clears the extension's local data, or removes the extension.
 
+The optional Windows installer stores the helper and a list of allowed extension IDs under the current user account and registers the host with Chrome. This registration can remain after removing the extension. To remove it, stop sharing and run the installer with `--uninstall`.
+
 ## Reports and user-directed export
 
 HTML, CSV and JSON reports are generated locally only when the user requests an export. Reports may contain the selected video's title and URL, playback timing, measurement values, events, settings and profile information. Exported files leave the extension only if the user chooses to move or share them.
@@ -41,7 +43,13 @@ Optional local diagnostics contain capture-state transitions, dropped visualizat
 
 ## Data sharing and transmission
 
-The extension does not transmit user data, audio, measurements, browsing activity or usage analytics to Lee Soda, an external server or any third party. It does not use telemetry, analytics SDKs, advertising SDKs, remote error collection or external audio-processing services.
+Measurements stay on the PC by default. The extension sends no user data to the developer or cloud services. It uses no telemetry, analytics SDKs, advertising SDKs, remote error collection or external audio-processing services.
+
+Tablet sharing is off by default. When you select **Tablet view → Enable sharing**, Chrome uses the `nativeMessaging` permission to start the helper installed on your PC. Selecting **Download from GitHub** starts a download of the Windows helper installer from the project’s GitHub release. No readings are sent to GitHub.
+
+The extension passes measurement status, elapsed time, loudness, peaks, RMS, correlation, units, thresholds, trim and a temporary stream identifier to the helper. It processes them in memory and serves a read-only display to devices on the same LAN with a valid link. It excludes audio, waveforms, video titles, URLs, video IDs and saved session history.
+
+Hiding the console with **×** keeps sharing active. Choosing **Stop sharing**, ending measurement or closing the browser stops the helper and invalidates the link. The helper also exits after 15 seconds without updates. Pairing again replaces the previous link. HTTP on the PC's private IPv4 address (TCP port 47832) is unencrypted. Use only a trusted LAN and keep the QR code and link private. The tablet browser may retain the link in its history.
 
 No user data is sold, used for advertising, used for creditworthiness or lending, or made available for human review by the developer.
 
